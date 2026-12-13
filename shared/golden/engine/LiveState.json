@@ -1,0 +1,16 @@
+{
+  "connected": true,
+  "tempo": 124.0,
+  "sig": [
+    4,
+    4
+  ],
+  "playing": false,
+  "songTime": 37.5,
+  "key": {
+    "root": 0,
+    "mode": "minor"
+  },
+  "scaleMode": true,
+  "lastClipEnd": 61.25
+}

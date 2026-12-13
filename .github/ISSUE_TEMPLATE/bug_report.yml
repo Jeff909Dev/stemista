@@ -1,0 +1,33 @@
+name: Bug report
+description: Something in Stemista does not work as described.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: "Stemista version"
+      description: The release you downloaded (for example 0.1.0), or the commit if you built it yourself.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Mac, macOS, DAW and plug-in format
+      description: For example "MacBook Pro M2, macOS 15.4, Ableton Live 12.1, VST3".
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. For a song that splits or locks badly, give the link and the bars where it goes wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Logs
+      description: |
+        The end of ~/Library/Logs/Stemista/engine.log, or any error on screen.
+        Logs can contain your name, your home folder path or your device names, so edit those out first.
+      render: text

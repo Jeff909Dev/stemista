@@ -1,0 +1,14 @@
+{
+  "ok": true,
+  "version": "0.1.0",
+  "models": {
+    "ready": true,
+    "missing": []
+  },
+  "bridge": {
+    "status": "connected",
+    "version": "0.1.0",
+    "live": "12.3.2",
+    "fix": null
+  }
+}

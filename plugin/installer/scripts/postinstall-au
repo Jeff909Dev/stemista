@@ -1,0 +1,6 @@
+#!/bin/sh
+# macOS finds Audio Units through AudioComponentRegistrar, which caches what it found. Quitting it
+# makes hosts see the new component (and forget a removed copy) without a restart. It relaunches on
+# demand.
+/usr/bin/killall -9 AudioComponentRegistrar 2>/dev/null || true
+exit 0

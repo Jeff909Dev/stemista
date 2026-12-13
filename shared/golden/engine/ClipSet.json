@@ -1,0 +1,25 @@
+{
+  "renderId": "633ff009fcd0",
+  "startBeat": 128.0,
+  "endBeat": 160.0,
+  "beats": 32.0,
+  "bpm": 124.0,
+  "files": [
+    {
+      "stem": "vocals",
+      "file": "/home/me/Music/Stemista/Night Drive (Original Mix)/clips/633ff009fcd0-128-160/vocals.wav"
+    },
+    {
+      "stem": "drums",
+      "file": "/home/me/Music/Stemista/Night Drive (Original Mix)/clips/633ff009fcd0-128-160/drums.wav"
+    },
+    {
+      "stem": "bass",
+      "file": "/home/me/Music/Stemista/Night Drive (Original Mix)/clips/633ff009fcd0-128-160/bass.wav"
+    },
+    {
+      "stem": "other",
+      "file": "/home/me/Music/Stemista/Night Drive (Original Mix)/clips/633ff009fcd0-128-160/other.wav"
+    }
+  ]
+}

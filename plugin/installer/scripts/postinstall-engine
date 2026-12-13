@@ -1,0 +1,21 @@
+#!/bin/sh
+# After the engine payload lands in /Library/Application Support/Stemista/engine: set the engine up
+# for the console user with install-engine.sh (its environment, downloaded with the bundled uv, and
+# engine.json). Never fails the install: without internet, engine.json says why and the plugin shows
+# it. Installer passes the target volume as $3 and logs the output to /var/log/install.log.
+here=$(dirname "$0")
+. "$here/console-user.sh"
+
+if ! user=$(console_user); then
+  echo "Stemista engine: nobody is logged in at the console, so the engine is not set up"
+  exit 0
+fi
+home=$(user_home "$user")
+if [ -z "$home" ] || [ ! -d "$home" ]; then
+  echo "Stemista engine: no home folder for $user, so the engine is not set up"
+  exit 0
+fi
+
+volume="${3:-/}"
+/bin/bash "$here/install-engine.sh" "$home" "$user" "${volume%/}/Library/Application Support/Stemista/engine" || true
+exit 0

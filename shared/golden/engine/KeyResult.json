@@ -1,0 +1,61 @@
+{
+  "key": {
+    "root": 9,
+    "mode": "minor"
+  },
+  "detected": {
+    "root": 9,
+    "mode": "minor"
+  },
+  "camelot": "8A",
+  "strength": 0.8315,
+  "confidence": "medium",
+  "alternative": {
+    "key": {
+      "root": 0,
+      "mode": "major"
+    },
+    "strength": 0.8562
+  },
+  "votes": [
+    {
+      "stem": "vocals",
+      "key": {
+        "root": 9,
+        "mode": "minor"
+      },
+      "strength": 0.9423
+    },
+    {
+      "stem": "bass",
+      "key": {
+        "root": 9,
+        "mode": "minor"
+      },
+      "strength": 0.7332
+    },
+    {
+      "stem": "other",
+      "key": {
+        "root": 9,
+        "mode": "minor"
+      },
+      "strength": 0.8018
+    }
+  ],
+  "chroma": [
+    1.0,
+    0.055,
+    0.344,
+    0.068,
+    0.573,
+    0.525,
+    0.046,
+    0.653,
+    0.11,
+    0.738,
+    0.079,
+    0.264
+  ],
+  "override": null
+}

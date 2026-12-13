@@ -1,0 +1,6 @@
+#!/bin/sh
+# Before the Standalone payload: remove the previous bundle and any copy in the console user's own
+# Library, so a DAW never lists Stemista twice. Installer passes the target volume as $3.
+here=$(dirname "$0")
+. "$here/console-user.sh"
+exec /bin/sh "$here/remove-previous.sh" "${3:-/}" "Applications/Stemista.app" "$(console_home)"

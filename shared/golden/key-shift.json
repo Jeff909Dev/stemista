@@ -1,0 +1,173 @@
+{
+  "about": "The shortest move from a song's key to the target key (docs/design.md \u00a7 Key lock). Same mode: to the target's root. Source major, target minor: to the target's relative major (root + 3). Source minor, target major: to the target's relative minor (root + 9). The move is ((targetRoot - sourceRoot) mod 12), minus 12 when above 5, so it lies in [-6, +5]. Run by engine/tests/test_golden.py and ui/src/golden.test.ts.",
+  "cases": [
+    {
+      "name": "A MIN -> C MIN",
+      "input": {
+        "source": {
+          "root": 9,
+          "mode": "minor"
+        },
+        "target": {
+          "root": 0,
+          "mode": "minor"
+        }
+      },
+      "output": 3
+    },
+    {
+      "name": "A MIN -> A MIN",
+      "input": {
+        "source": {
+          "root": 9,
+          "mode": "minor"
+        },
+        "target": {
+          "root": 9,
+          "mode": "minor"
+        }
+      },
+      "output": 0
+    },
+    {
+      "name": "C MAJ -> A MIN",
+      "input": {
+        "source": {
+          "root": 0,
+          "mode": "major"
+        },
+        "target": {
+          "root": 9,
+          "mode": "minor"
+        }
+      },
+      "output": 0
+    },
+    {
+      "name": "A MIN -> C MAJ",
+      "input": {
+        "source": {
+          "root": 9,
+          "mode": "minor"
+        },
+        "target": {
+          "root": 0,
+          "mode": "major"
+        }
+      },
+      "output": 0
+    },
+    {
+      "name": "F# MIN -> C MIN",
+      "input": {
+        "source": {
+          "root": 6,
+          "mode": "minor"
+        },
+        "target": {
+          "root": 0,
+          "mode": "minor"
+        }
+      },
+      "output": -6
+    },
+    {
+      "name": "G MIN -> C MIN",
+      "input": {
+        "source": {
+          "root": 7,
+          "mode": "minor"
+        },
+        "target": {
+          "root": 0,
+          "mode": "minor"
+        }
+      },
+      "output": 5
+    },
+    {
+      "name": "D MIN -> C MIN",
+      "input": {
+        "source": {
+          "root": 2,
+          "mode": "minor"
+        },
+        "target": {
+          "root": 0,
+          "mode": "minor"
+        }
+      },
+      "output": -2
+    },
+    {
+      "name": "E MAJ -> F MIN",
+      "input": {
+        "source": {
+          "root": 4,
+          "mode": "major"
+        },
+        "target": {
+          "root": 5,
+          "mode": "minor"
+        }
+      },
+      "output": 4
+    },
+    {
+      "name": "B MIN -> G MAJ",
+      "input": {
+        "source": {
+          "root": 11,
+          "mode": "minor"
+        },
+        "target": {
+          "root": 7,
+          "mode": "major"
+        }
+      },
+      "output": 5
+    },
+    {
+      "name": "C# MIN -> A MIN",
+      "input": {
+        "source": {
+          "root": 1,
+          "mode": "minor"
+        },
+        "target": {
+          "root": 9,
+          "mode": "minor"
+        }
+      },
+      "output": -4
+    },
+    {
+      "name": "Eb MAJ -> C MAJ",
+      "input": {
+        "source": {
+          "root": 3,
+          "mode": "major"
+        },
+        "target": {
+          "root": 0,
+          "mode": "major"
+        }
+      },
+      "output": -3
+    },
+    {
+      "name": "Bb MAJ -> E MAJ",
+      "input": {
+        "source": {
+          "root": 10,
+          "mode": "major"
+        },
+        "target": {
+          "root": 4,
+          "mode": "major"
+        }
+      },
+      "output": -6
+    }
+  ]
+}

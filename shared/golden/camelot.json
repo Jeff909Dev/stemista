@@ -1,0 +1,245 @@
+{
+  "about": "Camelot code and display label of each of the 24 keys (C = 0). Labels spell Eb, Ab and Bb with flats and C#, F# with sharps. Run by engine/tests/test_golden.py and ui/src/golden.test.ts.",
+  "cases": [
+    {
+      "input": {
+        "root": 0,
+        "mode": "minor"
+      },
+      "output": {
+        "camelot": "5A",
+        "label": "C MIN"
+      }
+    },
+    {
+      "input": {
+        "root": 1,
+        "mode": "minor"
+      },
+      "output": {
+        "camelot": "12A",
+        "label": "C# MIN"
+      }
+    },
+    {
+      "input": {
+        "root": 2,
+        "mode": "minor"
+      },
+      "output": {
+        "camelot": "7A",
+        "label": "D MIN"
+      }
+    },
+    {
+      "input": {
+        "root": 3,
+        "mode": "minor"
+      },
+      "output": {
+        "camelot": "2A",
+        "label": "Eb MIN"
+      }
+    },
+    {
+      "input": {
+        "root": 4,
+        "mode": "minor"
+      },
+      "output": {
+        "camelot": "9A",
+        "label": "E MIN"
+      }
+    },
+    {
+      "input": {
+        "root": 5,
+        "mode": "minor"
+      },
+      "output": {
+        "camelot": "4A",
+        "label": "F MIN"
+      }
+    },
+    {
+      "input": {
+        "root": 6,
+        "mode": "minor"
+      },
+      "output": {
+        "camelot": "11A",
+        "label": "F# MIN"
+      }
+    },
+    {
+      "input": {
+        "root": 7,
+        "mode": "minor"
+      },
+      "output": {
+        "camelot": "6A",
+        "label": "G MIN"
+      }
+    },
+    {
+      "input": {
+        "root": 8,
+        "mode": "minor"
+      },
+      "output": {
+        "camelot": "1A",
+        "label": "Ab MIN"
+      }
+    },
+    {
+      "input": {
+        "root": 9,
+        "mode": "minor"
+      },
+      "output": {
+        "camelot": "8A",
+        "label": "A MIN"
+      }
+    },
+    {
+      "input": {
+        "root": 10,
+        "mode": "minor"
+      },
+      "output": {
+        "camelot": "3A",
+        "label": "Bb MIN"
+      }
+    },
+    {
+      "input": {
+        "root": 11,
+        "mode": "minor"
+      },
+      "output": {
+        "camelot": "10A",
+        "label": "B MIN"
+      }
+    },
+    {
+      "input": {
+        "root": 0,
+        "mode": "major"
+      },
+      "output": {
+        "camelot": "8B",
+        "label": "C MAJ"
+      }
+    },
+    {
+      "input": {
+        "root": 1,
+        "mode": "major"
+      },
+      "output": {
+        "camelot": "3B",
+        "label": "C# MAJ"
+      }
+    },
+    {
+      "input": {
+        "root": 2,
+        "mode": "major"
+      },
+      "output": {
+        "camelot": "10B",
+        "label": "D MAJ"
+      }
+    },
+    {
+      "input": {
+        "root": 3,
+        "mode": "major"
+      },
+      "output": {
+        "camelot": "5B",
+        "label": "Eb MAJ"
+      }
+    },
+    {
+      "input": {
+        "root": 4,
+        "mode": "major"
+      },
+      "output": {
+        "camelot": "12B",
+        "label": "E MAJ"
+      }
+    },
+    {
+      "input": {
+        "root": 5,
+        "mode": "major"
+      },
+      "output": {
+        "camelot": "7B",
+        "label": "F MAJ"
+      }
+    },
+    {
+      "input": {
+        "root": 6,
+        "mode": "major"
+      },
+      "output": {
+        "camelot": "2B",
+        "label": "F# MAJ"
+      }
+    },
+    {
+      "input": {
+        "root": 7,
+        "mode": "major"
+      },
+      "output": {
+        "camelot": "9B",
+        "label": "G MAJ"
+      }
+    },
+    {
+      "input": {
+        "root": 8,
+        "mode": "major"
+      },
+      "output": {
+        "camelot": "4B",
+        "label": "Ab MAJ"
+      }
+    },
+    {
+      "input": {
+        "root": 9,
+        "mode": "major"
+      },
+      "output": {
+        "camelot": "11B",
+        "label": "A MAJ"
+      }
+    },
+    {
+      "input": {
+        "root": 10,
+        "mode": "major"
+      },
+      "output": {
+        "camelot": "6B",
+        "label": "Bb MAJ"
+      }
+    },
+    {
+      "input": {
+        "root": 11,
+        "mode": "major"
+      },
+      "output": {
+        "camelot": "1B",
+        "label": "B MAJ"
+      }
+    }
+  ]
+}

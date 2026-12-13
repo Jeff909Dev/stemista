@@ -1,0 +1,50 @@
+[project]
+name = "stemista-engine"
+version = "0.1.0"
+description = "Stemista's local engine: jobs, download, separation, analysis, render and the Live bridge client, on 127.0.0.1:9882"
+license = "AGPL-3.0-only"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "audio-separator[cpu]>=0.49",
+    "audioread>=3.0",
+    "beat-this>=1.1",
+    "essentia==2.1b6.dev1389",
+    "fastapi>=0.115",
+    "httpx>=0.28",
+    "imageio-ffmpeg>=0.8.2",
+    "numpy>=2.0",
+    "pydantic>=2.9",
+    "scipy>=1.14",
+    "soundfile>=0.13",
+    "soxr>=0.5",
+    "torch>=2.4",
+    "torchaudio>=2.4",
+    "uvicorn>=0.32",
+    "yt-dlp[default,deno]>=2026.12.6",
+]
+
+[project.scripts]
+stemista-engine = "stemista_engine.server:main"
+
+[dependency-groups]
+dev = ["pytest>=8.3"]
+eval = ["sqlcipher3-wheels>=0.5"]  # measurement scripts, kept out of the published tree
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/stemista_engine"]
+
+[tool.uv]
+default-groups = ["dev"]
+python-preference = "managed"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    "models: needs the real separation and beat models on disk (skipped otherwise)",
+]
+filterwarnings = ["ignore::DeprecationWarning"]

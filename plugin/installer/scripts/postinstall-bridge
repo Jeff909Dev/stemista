@@ -1,0 +1,19 @@
+#!/bin/sh
+# After the bridge payload lands in /Library/Application Support/Stemista: copy it into the console
+# user's Ableton User Libraries with install-bridge.sh. Installer passes the target volume as $3 and
+# logs the output to /var/log/install.log.
+here=$(dirname "$0")
+. "$here/console-user.sh"
+
+if ! user=$(console_user); then
+  echo "Stemista bridge: nobody is logged in at the console, so no User Library gets the bridge"
+  exit 0
+fi
+home=$(user_home "$user")
+if [ -z "$home" ] || [ ! -d "$home" ]; then
+  echo "Stemista bridge: no home folder for $user, so no User Library gets the bridge"
+  exit 0
+fi
+
+volume="${3:-/}"
+exec /bin/bash "$here/install-bridge.sh" "$home" "$user" "${volume%/}/Library/Application Support/Stemista/StemistaBridge"

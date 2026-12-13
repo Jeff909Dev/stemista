@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#F59E0B" stroke-linecap="round" stroke-linejoin="round">
+  <!-- The mark: a rounded square frame with a line that forks into three (the canvas header's). -->
+  <rect x="2" y="2" width="16" height="16" rx="3" stroke-width="2"/>
+  <path d="M5.2 10h2.6M7.8 10l3-3.2h3.6M7.8 10h6.6M7.8 10l3 3.2h3.6" stroke-width="1.6"/>
+</svg>

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Finder and the Dock cache app icons by bundle. Touching the bundle makes them pick up the new
+# icon after an upgrade instead of keeping the previous one.
+target="${3:-/}"
+/usr/bin/touch "${target%/}/Applications/Stemista.app" 2>/dev/null || true
+exit 0

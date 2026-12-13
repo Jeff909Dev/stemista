@@ -1,0 +1,5 @@
+{
+  "about": "The product's visible name, and the only place it lives. CMake, the build and installer scripts, the UI and the engine read `name`. Internal ids never change, so saved sets keep loading: the codes Stpa and Stms, com.stepista.stemista, Stemista targets and the st_ prefix.",
+  "name": "Stemista",
+  "previous": []
+}

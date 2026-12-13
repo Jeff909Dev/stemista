@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>%PRODUCT_NAME%</title>
+<style>
+  :root { --bg: #0e0e10; --panel: #151517; --line: #26262b; --fg: #e6e6ea; --muted: #8b8b93; --amber: #f59e0b; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13px/1.4 -apple-system, "Helvetica Neue", sans-serif; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid #000; }
+  .brand { font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  .muted { color: var(--muted); font: 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .1em; }
+  main { display: flex; flex-direction: column; gap: 8px; height: calc(100% - 57px); align-items: center; justify-content: center; }
+</style>
+</head>
+<body>
+<header>
+  <svg width="28" height="28" viewBox="0 0 20 20" fill="none" stroke="#F59E0B" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="16" height="16" rx="3" stroke-width="2"/><path d="M5.2 10h2.6M7.8 10l3-3.2h3.6M7.8 10h6.6M7.8 10l3 3.2h3.6" stroke-width="1.6"/></svg>
+  <span class="brand">%PRODUCT_NAME%</span><span class="muted" id="build"></span>
+  <span style="flex:1"></span>
+  <span class="muted" id="player"></span><span class="muted" id="transport"></span>
+</header>
+<main>
+  <span class="muted">Placeholder page. The web UI ships from ui/: build it, then the plugin build bundles ui/dist.</span>
+  <span class="muted" id="engine"></span>
+</main>
+<script>
+(() => {
+  const juce = window.__JUCE__;
+  const backend = juce && juce.backend;
+  const $ = (id) => document.getElementById(id);
+  $('build').textContent = (juce && juce.initialisationData.pluginBuild) || '';
+  if (!backend) return;
+  let nextId = 1;
+  const pending = new Map();
+  backend.addEventListener('__juce__complete', ({ promiseId, result }) => {
+    const resolve = pending.get(promiseId);
+    if (resolve) { pending.delete(promiseId); resolve(result); }
+  });
+  const command = (cmd) => new Promise((resolve) => {
+    const resultId = nextId++;
+    pending.set(resultId, resolve);
+    backend.emitEvent('__juce__invoke', { name: 'st_command', params: [cmd], resultId });
+  });
+  backend.addEventListener('st_transport', (t) => {
+    const beat = t.songBeat == null ? '' : ` SONG ${t.songBeat.toFixed(2)}`;
+    $('transport').textContent = `${t.bpm.toFixed(2)} BPM ${t.playing ? 'PLAYING' : 'STOPPED'} ${t.source === 'host' ? 'HOST' : 'INT'}${beat}`;
+  });
+  backend.addEventListener('st_state', (s) => {
+    $('build').textContent = s.build;
+    $('player').textContent = s.player ? `${s.player.status.toUpperCase()} ${s.player.renderId}` : '';
+  });
+  command({ type: 'ui.ready' });
+  command({ type: 'engine', method: 'GET', path: '/health' }).then((r) => {
+    $('engine').textContent = r.ok ? `ENGINE ${r.status} ${r.json && r.json.version ? r.json.version : ''}` : `ENGINE: ${r.error}`;
+  });
+})();
+</script>
+</body>
+</html>

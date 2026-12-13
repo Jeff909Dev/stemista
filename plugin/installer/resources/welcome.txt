@@ -1,0 +1,15 @@
+Welcome to {name}
+
+{name} takes YouTube links, splits each song into stems, finds every beat and the key, plays the stems inside the plug-in in time with Ableton Live, and sends them to Live as tracks already on the grid.
+
+This installer sets up {name} for this Mac:
+
+• VST3 plug-in, in /Library/Audio/Plug-Ins/VST3
+• Audio Unit, in /Library/Audio/Plug-Ins/Components
+• Standalone app, in /Applications
+• Ableton bridge, in the Remote Scripts folder of your Ableton User Library
+• Engine, in /Library/Application Support/{name}, with its Python environment in your own Library
+
+Keep this Mac connected to the internet while it installs: the engine downloads about 460 MB.
+
+Everything is selected. You can leave out any part in the Installation Type step.

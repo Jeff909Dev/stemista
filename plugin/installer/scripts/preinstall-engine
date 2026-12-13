@@ -1,0 +1,5 @@
+#!/bin/sh
+# Before the engine payload: remove the previous one, so a module dropped upstream never lingers in
+# the engine that the environment runs from. The environment itself, in the user's Library, stays:
+# postinstall updates it. Installer passes the target volume as $3.
+exec /bin/sh "$(dirname "$0")/remove-previous.sh" "${3:-/}" "Library/Application Support/Stemista/engine"

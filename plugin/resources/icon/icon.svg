@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The app icon. Source of truth for plugin/resources/icon/icon-1024.png (scripts/make-icon.mjs).
+       The mark is resources/icon/mark.svg, scaled ×28 from its 20-unit viewBox.
+       Tile on Apple's macOS icon grid: 824 px body, 100 px margin. Colors are the family's Dirección 3 tokens. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#232327"/>
+      <stop offset="1" stop-color="#0e0e10"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="2" x2="0" y2="18" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffb52a"/>
+      <stop offset="0.55" stop-color="#f59e0b"/>
+      <stop offset="1" stop-color="#e08f07"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+    <clipPath id="tileClip"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)" filter="url(#shadow)"/>
+  <g clip-path="url(#tileClip)">
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="none" stroke="#000" stroke-width="4"/>
+    <rect x="102" y="103" width="820" height="818" rx="183" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="3"/>
+  </g>
+  <g transform="translate(232 232) scale(28)" fill="none" stroke="url(#amber)" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="2" width="16" height="16" rx="3" stroke-width="2"/>
+    <path d="M5.2 10h2.6M7.8 10l3-3.2h3.6M7.8 10h6.6M7.8 10l3 3.2h3.6" stroke-width="1.6"/>
+  </g>
+</svg>

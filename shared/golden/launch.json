@@ -1,0 +1,281 @@
+{
+  "about": "StemPlayer's launch and position rules (docs/design.md \u00a7 In-plugin playback). `launch`: the host beat an armed start sounds at: 'now' the beat itself, 'beat' the next whole beat, 'bar' the next bar line (beatsPerBar beats from ppq 0); a beat within 1e-6 of a boundary counts as on it, and a negative ppq (Live's pre-roll) launches at 0 or later. `position`: the song beat heard at hostBeat after a launch at launchBeat from fromBeat is fromBeat + (hostBeat - launchBeat), null before the launch; with a loop, a beat at or past its end wraps to startBeat + ((beat - startBeat) mod length). Run by plugin/tests/GoldenTests.cpp and ui/src/golden.test.ts (the mock engine). `follow` (stems.follow): the song beat heard on the host's first playing sample at ppq, in the bar that starts at barStartPpq, is fromBeat + (ppq - barStartPpq); with a loop it wraps like `position`. `followPosition`: after a follow start at startPpq in the bar that starts at barStartPpq, host beat hostBeat plays fromBeat + (hostBeat - barStartPpq) for any hostBeat, before startPpq too (no silence before the start point), wrapped by the loop like `position`.",
+  "launch": [
+    {
+      "input": {
+        "ppq": 0,
+        "launch": "bar",
+        "beatsPerBar": 4
+      },
+      "output": 0.0
+    },
+    {
+      "input": {
+        "ppq": 0.5,
+        "launch": "bar",
+        "beatsPerBar": 4
+      },
+      "output": 4.0
+    },
+    {
+      "input": {
+        "ppq": 3.9999999,
+        "launch": "bar",
+        "beatsPerBar": 4
+      },
+      "output": 4.0
+    },
+    {
+      "input": {
+        "ppq": 4.0000001,
+        "launch": "bar",
+        "beatsPerBar": 4
+      },
+      "output": 4.0
+    },
+    {
+      "input": {
+        "ppq": 129.25,
+        "launch": "beat",
+        "beatsPerBar": 4
+      },
+      "output": 130.0
+    },
+    {
+      "input": {
+        "ppq": 130,
+        "launch": "beat",
+        "beatsPerBar": 4
+      },
+      "output": 130.0
+    },
+    {
+      "input": {
+        "ppq": 77.3,
+        "launch": "now",
+        "beatsPerBar": 4
+      },
+      "output": 77.3
+    },
+    {
+      "input": {
+        "ppq": -0.5,
+        "launch": "bar",
+        "beatsPerBar": 4
+      },
+      "output": 0.0
+    },
+    {
+      "input": {
+        "ppq": 10,
+        "launch": "bar",
+        "beatsPerBar": 3
+      },
+      "output": 12.0
+    },
+    {
+      "input": {
+        "ppq": 63.2,
+        "launch": "bar",
+        "beatsPerBar": 4
+      },
+      "output": 64.0
+    }
+  ],
+  "position": [
+    {
+      "input": {
+        "hostBeat": 16,
+        "launchBeat": 16,
+        "fromBeat": 128,
+        "loop": {
+          "startBeat": 128,
+          "endBeat": 192
+        }
+      },
+      "output": 128
+    },
+    {
+      "input": {
+        "hostBeat": 79.5,
+        "launchBeat": 16,
+        "fromBeat": 128,
+        "loop": {
+          "startBeat": 128,
+          "endBeat": 192
+        }
+      },
+      "output": 191.5
+    },
+    {
+      "input": {
+        "hostBeat": 80,
+        "launchBeat": 16,
+        "fromBeat": 128,
+        "loop": {
+          "startBeat": 128,
+          "endBeat": 192
+        }
+      },
+      "output": 128
+    },
+    {
+      "input": {
+        "hostBeat": 100,
+        "launchBeat": 16,
+        "fromBeat": 128,
+        "loop": {
+          "startBeat": 128,
+          "endBeat": 192
+        }
+      },
+      "output": 148
+    },
+    {
+      "input": {
+        "hostBeat": 15.5,
+        "launchBeat": 16,
+        "fromBeat": 128,
+        "loop": {
+          "startBeat": 128,
+          "endBeat": 192
+        }
+      },
+      "output": null
+    },
+    {
+      "input": {
+        "hostBeat": 20,
+        "launchBeat": 16,
+        "fromBeat": -4,
+        "loop": null
+      },
+      "output": 0
+    },
+    {
+      "input": {
+        "hostBeat": 40,
+        "launchBeat": 8,
+        "fromBeat": 120,
+        "loop": {
+          "startBeat": 128,
+          "endBeat": 192
+        }
+      },
+      "output": 152
+    }
+  ],
+  "follow": [
+    {
+      "input": {
+        "ppq": 0,
+        "barStartPpq": 0,
+        "fromBeat": 128
+      },
+      "output": 128.0
+    },
+    {
+      "input": {
+        "ppq": 64,
+        "barStartPpq": 64,
+        "fromBeat": 128
+      },
+      "output": 128.0
+    },
+    {
+      "input": {
+        "ppq": 65.5,
+        "barStartPpq": 64,
+        "fromBeat": 128
+      },
+      "output": 129.5
+    },
+    {
+      "input": {
+        "ppq": 17,
+        "barStartPpq": 16,
+        "fromBeat": -4
+      },
+      "output": -3.0
+    },
+    {
+      "input": {
+        "ppq": 67,
+        "barStartPpq": 64,
+        "fromBeat": 128,
+        "loop": {
+          "startBeat": 128,
+          "endBeat": 130
+        }
+      },
+      "output": 129.0
+    },
+    {
+      "input": {
+        "ppq": 70,
+        "barStartPpq": 68,
+        "fromBeat": 190,
+        "loop": {
+          "startBeat": 128,
+          "endBeat": 192
+        }
+      },
+      "output": 128.0
+    }
+  ],
+  "followPosition": [
+    {
+      "input": {
+        "startPpq": 80,
+        "barStartPpq": 80,
+        "fromBeat": 128,
+        "hostBeat": 96
+      },
+      "output": 144.0
+    },
+    {
+      "input": {
+        "startPpq": 80,
+        "barStartPpq": 80,
+        "fromBeat": 128,
+        "hostBeat": 64
+      },
+      "output": 112.0
+    },
+    {
+      "input": {
+        "startPpq": 82,
+        "barStartPpq": 80,
+        "fromBeat": 128,
+        "hostBeat": 64
+      },
+      "output": 112.0
+    },
+    {
+      "input": {
+        "startPpq": 80,
+        "barStartPpq": 80,
+        "fromBeat": 128,
+        "hostBeat": 72,
+        "loop": {
+          "startBeat": 128,
+          "endBeat": 144
+        }
+      },
+      "output": 120.0
+    },
+    {
+      "input": {
+        "startPpq": 80,
+        "barStartPpq": 80,
+        "fromBeat": 128,
+        "hostBeat": 100,
+        "loop": {
+          "startBeat": 128,
+          "endBeat": 144
+        }
+      },
+      "output": 132.0
+    }
+  ]
+}

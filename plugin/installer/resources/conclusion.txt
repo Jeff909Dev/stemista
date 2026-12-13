@@ -1,0 +1,16 @@
+{name} is installed.
+
+If your DAW was open, rescan its plug-ins or restart it.
+
+ONE STEP IN ABLETON LIVE, ONLY ONCE
+
+1. Quit Live and open it again.
+2. Open Live's Settings and go to Link, Tempo & MIDI.
+3. In an empty Control Surface slot, choose StemistaBridge.
+4. Leave its Input and Output set to None.
+
+Live remembers this choice. The installer can't make it for you, because Live keeps it in a settings file that only Live can safely change.
+
+The bridge works next to other control surfaces, such as Push or AbletonMCP.
+
+The first song you split downloads the separation and beat models, once. If the plug-in's header says ENGINE OFF, hold the mouse over it: it says why (for example, that this Mac was offline during the installation).

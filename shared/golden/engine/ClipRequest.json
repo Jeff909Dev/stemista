@@ -1,0 +1,11 @@
+{
+  "renderId": "633ff009fcd0",
+  "startBeat": 128.0,
+  "endBeat": 160.0,
+  "stems": [
+    "vocals",
+    "drums",
+    "bass",
+    "other"
+  ]
+}

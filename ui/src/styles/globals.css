@@ -1,0 +1,191 @@
+@import "tailwindcss";
+
+/* Geist ships inside the bundle: the plugin WebView has no network. */
+@font-face {
+  font-family: "Geist";
+  src: url("../assets/fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../assets/fonts/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+
+/* Stepista rule: the font mapping lives in `@theme inline`, never in `:root`,
+   or `font-mono` keeps Tailwind's default stack. */
+@theme inline {
+  --font-sans: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+/* Stepista Dirección 3 tokens (Effectista's ui/src/styles/globals.css), then the greys, teal and
+   red of Stemista's approved mock-up. `:root` never uses Tailwind's
+   theme namespace (--radius-*, --font-*, --color-*, --spacing-*, --shadow-*). */
+:root {
+  --background: #0e0e10;
+  --foreground: #e6e6ea;
+  --accent: #f59e0b;
+  --accent-hover: #d97706;
+  --surface: #151517;
+  --surface-2: #1b1b1e;
+  --surface-hover: #1f1f23;
+  --display: #0a0a0c;
+  --border: #26262b;
+  --border-hi: rgba(255, 255, 255, 0.07);
+  --border-accent: rgba(245, 158, 11, 0.3);
+  --muted: #8b8b93;
+  --muted-foreground: #6b6b73;
+  --stp-radius-sm: 2px;
+  --stp-radius: 2px;
+  --stp-radius-lg: 4px;
+  --stp-relief-up: inset 0 1px 0 rgba(255, 255, 255, 0.09), inset 0 0 0 1px #0a0a0c, 0 1px 0 rgba(0, 0, 0, 0.9);
+  --stp-relief-down: inset 0 0 0 1px #000, inset 0 2px 2px rgba(0, 0, 0, 0.8);
+  --stp-panel-grad: linear-gradient(180deg, #171719, #141416);
+  --stp-btn-grad: linear-gradient(180deg, #232327, #1a1a1d);
+  --stp-amber-grad: linear-gradient(180deg, #ffb52a, #f59e0b 55%, #e08f07);
+  --dfx-header-grad: linear-gradient(180deg, #19191c, #141416);
+  --dfx-footer-grad: linear-gradient(180deg, #141416, #111113);
+  --dfx-window-grad: linear-gradient(180deg, #101012, #0d0d0f);
+  /* Disabled controls: explicit zinc-500, never opacity (4.35:1 on black). */
+  --dfx-disabled: #71717a;
+  /* A toggle that is on: raised a step lighter, white text. Never amber. */
+  --dfx-on-grad: linear-gradient(180deg, #34343b, #26262b);
+
+  /* The mock-up's greys: labels, secondary words, readouts. */
+  --st-label: #9e9ea7;
+  --st-dim: #85858e;
+  --st-soft: #c8c8d0;
+  /* Small flat buttons inside a panel (CLEAR DONE, RETRY, REVEAL, ×½). */
+  --st-chip: #1c1c1f;
+  /* The chosen queue row. */
+  --st-row-on: #1c1c20;
+  --st-led-off: #2c2c31;
+  --st-ok: #2fc6b4;
+  --st-ok-chip: #10302c;
+  --st-ok-ink: #5fe0cf;
+  --st-bad: #f87171;
+  --st-bad-chip: #34161a;
+  --st-bad-ink: #ff9a9a;
+  --st-beats: #8e97ab;
+  --st-grid: #1c1c21;
+  --st-off-wave: #34343b;
+}
+
+/* Base rules live in a layer: unlayered CSS would beat every Tailwind utility. */
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  /* The mock-up's text sits at the browser's normal line height, not preflight's 1.5. */
+  html,
+  body {
+    line-height: normal;
+  }
+
+  body {
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    /* Every figure keeps its width: the transport, tempo and grid errors update 30 times a second. */
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  button {
+    font-family: inherit;
+    border: 0;
+    margin: 0;
+  }
+
+  input::placeholder {
+    color: var(--st-dim);
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: #000000;
+  }
+
+  /* Any native control or scrollbar that is still drawn comes out dark, never white. */
+  :root {
+    color-scheme: dark;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: 3px;
+  }
+
+  :hover::-webkit-scrollbar-thumb {
+    background: #2a2a2f;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #3a3a40;
+  }
+
+  @supports (scrollbar-color: auto) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: transparent transparent;
+    }
+
+    *:hover {
+      scrollbar-color: #2a2a2f transparent;
+    }
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes st-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

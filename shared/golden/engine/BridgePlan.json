@@ -1,0 +1,72 @@
+{
+  "target": "arrangement",
+  "tempo": null,
+  "atSelected": true,
+  "tracks": [
+    {
+      "name": "VOCALS · Night Drive (Original Mix)",
+      "color": "#ff8fd0",
+      "file": "/home/me/Music/Stemista/Night Drive (Original Mix)/renders/633ff009fcd0/vocals.wav",
+      "muted": false,
+      "startBeat": 60.0,
+      "lengthBeats": 172.0,
+      "warp": "pin",
+      "markers": null
+    },
+    {
+      "name": "DRUMS · Night Drive (Original Mix)",
+      "color": "#ff6b81",
+      "file": "/home/me/Music/Stemista/Night Drive (Original Mix)/renders/633ff009fcd0/drums.wav",
+      "muted": false,
+      "startBeat": 60.0,
+      "lengthBeats": 172.0,
+      "warp": "pin",
+      "markers": null
+    },
+    {
+      "name": "BASS · Night Drive (Original Mix)",
+      "color": "#8b93ff",
+      "file": "/home/me/Music/Stemista/Night Drive (Original Mix)/renders/633ff009fcd0/bass.wav",
+      "muted": false,
+      "startBeat": 60.0,
+      "lengthBeats": 172.0,
+      "warp": "pin",
+      "markers": null
+    },
+    {
+      "name": "OTHER · Night Drive (Original Mix)",
+      "color": "#d8b4fe",
+      "file": "/home/me/Music/Stemista/Night Drive (Original Mix)/renders/633ff009fcd0/other.wav",
+      "muted": false,
+      "startBeat": 60.0,
+      "lengthBeats": 172.0,
+      "warp": "pin",
+      "markers": null
+    },
+    {
+      "name": "FULL MIX · Night Drive (Original Mix)",
+      "color": "#e4e4e7",
+      "file": "/home/me/Music/Stemista/Night Drive (Original Mix)/renders/633ff009fcd0/mix.wav",
+      "muted": true,
+      "startBeat": 60.0,
+      "lengthBeats": 172.0,
+      "warp": "pin",
+      "markers": null
+    }
+  ],
+  "locators": [
+    {
+      "beat": 64.0,
+      "name": "Night Drive (Original Mix) · 1"
+    },
+    {
+      "beat": 128.0,
+      "name": "Night Drive (Original Mix) · 17"
+    },
+    {
+      "beat": 192.0,
+      "name": "Night Drive (Original Mix) · 33"
+    }
+  ],
+  "sceneName": null
+}
