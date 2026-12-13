@@ -173,7 +173,9 @@ engine_payload "$payload_offline" "$offline"
 install_engine() {
   STEMISTA_INSTALL_MACHINE="$3" LEAKED_FROM_INSTALLER=1 /bin/bash "$scripts/install-engine.sh" "$1" "$(id -un)" "$2" >"$root/log" 2>&1
 }
-json_field() { /usr/bin/plutil -extract "$2" raw -o - "$1" 2>/dev/null; }
+# A missing key prints nothing. macOS 15's plutil writes its "no value at that key path" error to stdout, so
+# keep the output only when the extract succeeds.
+json_field() { local value; value=$(/usr/bin/plutil -extract "$2" raw -o - "$1" 2>/dev/null) && printf '%s' "$value"; }
 
 home="$root/engine/home/new user"
 support="$home/Library/Application Support/Stemista"
