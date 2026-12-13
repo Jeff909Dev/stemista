@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           working-directory: engine
           enable-cache: true
@@ -55,7 +55,7 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: ui/package-lock.json
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           working-directory: engine
           enable-cache: true
