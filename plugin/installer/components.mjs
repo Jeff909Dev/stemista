@@ -50,7 +50,7 @@ export const COMPONENTS = [
     id: 'engine',
     title: 'Engine',
     description:
-      'Downloads, separates and analyzes songs, and renders the stems. The installer sets up its Python environment for you: about 460 MB downloaded while it installs, 1.4 GB on disk. Needs Apple silicon, macOS 15 or later and an internet connection.',
+      'Downloads, separates and analyzes songs, and renders the stems. The installer sets up its Python environment for you: about 420 MB downloaded while it installs, 1.4 GB on disk. Needs Apple silicon, macOS 15 or later and an internet connection.',
     // Staged by engine.mjs: engine/ from git, a universal stemista-render and the pinned uv.
     source: join(PLUGIN, '../engine'),
     payload: 'engine',

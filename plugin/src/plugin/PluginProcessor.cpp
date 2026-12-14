@@ -7,7 +7,8 @@
 
 namespace
 {
-    juce::File logDirectory() { return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Logs/Stemista"); }
+    /** ~/Library/Logs/Stemista, or <home>\AppData\Local\Stemista\Logs (Paths.h). */
+    juce::File logDirectory() { return st::paths::logs (st::paths::home()); }
 
     st::RenderSource sourceOf (const st::cmd::StemsLoad& load)
     {

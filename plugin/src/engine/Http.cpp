@@ -2,8 +2,14 @@
 
 #include <juce_core/juce_core.h>
 
-#include <sys/socket.h>
+#if ! JUCE_WINDOWS
+ #include <sys/socket.h>
+#endif
 
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
 #include <optional>
 
 namespace st::http
@@ -112,9 +118,12 @@ Result request (int port, const std::string& method, const std::string& path, co
     juce::StreamingSocket socket;
     if (! socket.connect ("127.0.0.1", port, std::min (kConnectMs, timeoutMs)))
         return Error { Failure::refused, "nothing answers on 127.0.0.1:" + std::to_string (port) };
+   #ifdef SO_NOSIGPIPE
     // An engine that goes away mid-request must not raise SIGPIPE in the host: send() fails instead.
+    // (Windows has no SIGPIPE.)
     const int one = 1;
     ::setsockopt (socket.getRawSocketHandle(), SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof (one));
+   #endif
 
     std::string out = method + " " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string (port)
                     + "\r\nConnection: close\r\nAccept: application/json\r\n";

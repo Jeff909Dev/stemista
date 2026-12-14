@@ -76,7 +76,7 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     for name, data in examples.items():
         EXAMPLES[name].model_validate(data)
-        (OUT / f"{name}.json").write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+        (OUT / f"{name}.json").write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         print(f"wrote {OUT / name}.json")
 
 

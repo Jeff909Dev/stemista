@@ -20,9 +20,9 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import audio
+from . import __version__, audio
 from .engine import Engine, build_engine
-from .paths import default_paths
+from .paths import default_paths, log_hint
 from .errors import EngineError
 from .models import (ClipRequest, GridFix, JobsPage, JobsRequest, KeyFix, Model, OkReply, PeaksReply, RenderRequest,
                      SendRequest, Settings, SongsPage, StemId)
@@ -70,7 +70,7 @@ def create_app(engine: Engine) -> FastAPI:
     async def crash(request: Request, e: Exception):
         log.exception("unhandled error on %s", request.url.path)
         return JSONResponse({"error": f"{type(e).__name__}: {e}",
-                             "fix": "See ~/Library/Logs/Stemista/engine.log and report it."}, status_code=500)
+                             "fix": f"See {log_hint()} and report it."}, status_code=500)
 
     @app.get("/health")
     async def health():
@@ -145,6 +145,10 @@ def create_app(engine: Engine) -> FastAPI:
     return app
 
 
+# A port in use: EADDRINUSE, or on Windows the Winsock code CPython keeps as errno (10048).
+IN_USE = {errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", errno.EADDRINUSE)}
+
+
 def bind(host: str, port: int) -> socket.socket | None:
     """The listening socket, or None when another engine holds the port."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -152,7 +156,7 @@ def bind(host: str, port: int) -> socket.socket | None:
         sock.bind((host, port))
     except OSError as e:
         sock.close()
-        if e.errno == errno.EADDRINUSE:
+        if e.errno in IN_USE:
             return None
         raise
     sock.listen(64)
@@ -165,7 +169,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=int(os.environ.get("STEMISTA_PORT", PORT)))
     args = parser.parse_args(argv)
+    if sys.platform == "win32":  # the plugin sends stdout to engine.log: UTF-8, not the PC's code page, so a
+        for stream in (sys.stdout, sys.stderr):  # title in any script is logged, never a UnicodeEncodeError
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    log.info("stemista-engine %s in %s", __version__, default_paths().support)
     os.environ["PATH"] = audio.tool_path(default_paths().support)  # Live's PATH has no ffmpeg by name
     log.info("PATH for the engine's programs: %s", os.environ["PATH"])
     sock = bind(args.host, args.port)

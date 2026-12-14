@@ -10,7 +10,7 @@ After installing, rescan plug-ins in your DAW if it was open.
 
 THE ENGINE
 
-The engine runs on this Mac, in the background, and the plug-in starts it when it needs it. During the installation it sets up its Python environment with uv: about 460 MB downloaded, 1.4 GB on disk, in ~/Library/Application Support/{name}. The first song you split also downloads the separation and beat models.
+The engine runs on this Mac, in the background, and the plug-in starts it when it needs it. During the installation it sets up its Python environment with uv: about 420 MB downloaded, 1.4 GB on disk, in ~/Library/Application Support/{name}. The first song you split also downloads the separation and beat models.
 
 If this Mac was offline during the installation, the plug-in says so in its header (ENGINE OFF): connect to the internet and run this installer again.
 

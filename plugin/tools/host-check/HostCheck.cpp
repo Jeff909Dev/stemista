@@ -1,6 +1,7 @@
 // StemistaHostCheck: loads the built VST3 the way a DAW does and checks what Live relies on.
-// node plugin/scripts/host-check.mjs builds and runs it, in a scratch home (CFFIXED_USER_HOME), so
-// the plugin's log and the render it reads never touch the user's own.
+// node plugin/scripts/host-check.mjs builds and runs it, in a scratch home (CFFIXED_USER_HOME on
+// macOS, STEMISTA_HOME on Windows), so the plugin's log and the render it reads never touch the
+// user's own.
 //
 //   StemistaHostCheck <name>.vst3
 //
@@ -17,15 +18,38 @@
 #include <juce_audio_processors_headless/juce_audio_processors_headless.h>
 #include <juce_events/juce_events.h>
 
-#include <CoreGraphics/CoreGraphics.h>
-#include <unistd.h>
+#if JUCE_WINDOWS
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #ifndef WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN
+ #endif
+ #include <windows.h>
+#else
+ #include <CoreGraphics/CoreGraphics.h>
+ #include <unistd.h>
+#endif
 
+#include <algorithm>
+#include <cmath>
 #include <iostream>
+#include <limits>
 
 namespace
 {
 constexpr double kBpm = 124;
 int failures = 0;
+
+/** The home the hosted plugin uses (src/engine/Paths.h): STEMISTA_HOME on Windows. */
+juce::File home()
+{
+   #if JUCE_WINDOWS
+    if (const auto root = juce::SystemStats::getEnvironmentVariable ("STEMISTA_HOME", {}); root.isNotEmpty() && juce::File::isAbsolutePath (root))
+        return juce::File (root);
+   #endif
+    return juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+}
 
 void report (const juce::String& check, const juce::String& config, bool ok, const juce::String& value)
 {
@@ -128,7 +152,7 @@ struct Hosted
 /** A render of one stem: two seconds of a 440 Hz tone at 48 kHz, as the engine writes them. */
 juce::File writeRender()
 {
-    const auto file = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Music/Stemista/check/vocals.wav");
+    const auto file = home().getChildFile ("Music/Stemista/check/vocals.wav");
     file.getParentDirectory().createDirectory();
     juce::AudioBuffer<float> b (2, 96000);
     for (int i = 0; i < b.getNumSamples(); ++i)
@@ -168,9 +192,29 @@ juce::String componentJson (const juce::MemoryBlock& host)
 
 juce::String logText()
 {
-    return juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Logs/Stemista/stemista.log").loadFileAsString();
+   #if JUCE_WINDOWS
+    return home().getChildFile ("AppData/Local/Stemista/Logs/stemista.log").loadFileAsString();
+   #else
+    return home().getChildFile ("Library/Logs/Stemista/stemista.log").loadFileAsString();
+   #endif
 }
 
+#if JUCE_WINDOWS
+/** The top-level windows of this process a user could see (JUCE's own message windows never show). */
+int windowsOfThisProcess()
+{
+    int count = 0;
+    EnumWindows ([] (HWND window, LPARAM counted) -> BOOL
+    {
+        DWORD pid = 0;
+        GetWindowThreadProcessId (window, &pid);
+        if (pid == GetCurrentProcessId() && IsWindowVisible (window))
+            ++*reinterpret_cast<int*> (counted);
+        return TRUE;
+    }, reinterpret_cast<LPARAM> (&count));
+    return count;
+}
+#else
 int windowsOfThisProcess()
 {
     int count = 0;
@@ -189,6 +233,7 @@ int windowsOfThisProcess()
     }
     return count;
 }
+#endif
 }
 
 int main (int argc, char** argv)
@@ -200,9 +245,9 @@ int main (int argc, char** argv)
     }
     const juce::ScopedJuceInitialiser_GUI juce;
     const juce::File bundle (juce::String::fromUTF8 (argv[1]));
-    const auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
-    report ("runs in a scratch home", "all", home.getFullPathName().contains ("stemista-host-check"), home.getFullPathName());
-    if (! home.getFullPathName().contains ("stemista-host-check"))
+    const auto scratch = home();
+    report ("runs in a scratch home", "all", scratch.getFullPathName().contains ("stemista-host-check"), scratch.getFullPathName());
+    if (! scratch.getFullPathName().contains ("stemista-host-check"))
         return 1;
     const auto render = writeRender();
 
@@ -227,9 +272,10 @@ int main (int argc, char** argv)
         report ("a fresh instance plays silence", c, silent == 0.0f, juce::String (silent));
 
         // A Live set's state: the page's own and a render, into a new instance of the same host.
+        // The render's path as a JSON string: a Windows path's backslashes escaped.
         const auto session = juce::JSON::toString (juce::JSON::parse (
-            R"({"stemista":1,"ui":{"song":"check"},"player":{"load":{"songId":"check","renderId":"r1","bpm":124,"firstBeat":-4,"files":[{"stem":"vocals","file":")"
-            + render.getFullPathName() + R"("}]},"launch":"bar","loop":null,"follow":{"fromBeat":-4},"mix":{"vocals":{"mute":false,"solo":false,"gainDb":-3}}}})"));
+            R"({"stemista":1,"ui":{"song":"check"},"player":{"load":{"songId":"check","renderId":"r1","bpm":124,"firstBeat":-4,"files":[{"stem":"vocals","file":)"
+            + juce::JSON::toString (juce::var (render.getFullPathName())) + R"(}]},"launch":"bar","loop":null,"follow":{"fromBeat":-4},"mix":{"vocals":{"mute":false,"solo":false,"gainDb":-3}}}})"));
         const auto envelope = hostState (session);
         p.setStateInformation (envelope.getData(), (int) envelope.getSize());
         hosted.play (0.5, config.block);

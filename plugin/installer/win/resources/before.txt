@@ -1,0 +1,34 @@
+{name} for Windows 10 (22H2) and Windows 11, 64-bit.
+
+{name} takes YouTube links, splits each song into stems, finds every beat and the key, plays the stems inside the plug-in in time with Ableton Live, and sends them to Live as tracks already on the grid.
+
+WHAT IT INSTALLS
+
+- VST3 plug-in, in C:\Program Files\Common Files\VST3
+- Standalone app, in C:\Program Files\{name}
+- Engine, in C:\Program Files\{name}\engine, with its Python environment in your own AppData\Local\{name}
+- Ableton bridge, in the Remote Scripts folder of your Ableton User Library
+
+You can leave out the Standalone app and the bridge in the next step.
+
+THE ENGINE
+
+The engine runs on this PC, in the background, and the plug-in starts it when it needs it. During the installation it sets up its Python environment with uv: it downloads about 400 MB, which then take 1.3 GB on disk. On a PC with an NVIDIA graphics card it downloads about 2.9 GB instead, for the CUDA build of PyTorch. Keep this PC connected to the internet while it installs. The first song you split also downloads the separation and beat models, about 1 GB, once.
+
+If this PC was offline during the installation, the plug-in says so in its header (ENGINE OFF): connect to the internet and run this installer again.
+
+UPGRADING
+
+Close Live first. The previous {name} is replaced and a running engine is stopped; the plug-in starts the new one.
+
+THE ABLETON BRIDGE
+
+The bridge is a control surface (a Remote Script) that lets {name} create tracks and clips in Ableton Live when you press SEND TO LIVE. It never changes your Live set on its own.
+
+The installer copies it into "Remote Scripts" inside the User Library of every Live version you have opened, as Live's Settings > Library names it. If you have never opened Live, it goes to Documents\Ableton\User Library. That folder survives Live updates.
+
+Live needs one setting, once, after the installation. The last step of this installer explains it.
+
+UNINSTALLING
+
+Use Settings > Apps > Installed apps > {name}. Your songs and stems stay in Music\{name}. The engine's environment, settings and models stay in %USERPROFILE%\AppData\Local\{name}, and the bridge in your User Library's Remote Scripts: delete them to free their space.

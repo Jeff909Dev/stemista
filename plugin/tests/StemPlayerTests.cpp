@@ -691,7 +691,10 @@ TEST_CASE ("stemPlayer: a tempo ramp inside big blocks (the host integrates it, 
     }
     std::printf ("       tempo ramp 120->130 BPM in 4096-sample blocks: at most %.3f samples off, step off by at most %.4f\n", worstOff, worstStep);
     CHECK (worstOff < 4.0);
-    CHECK (worstStep < 0.1);   // a crossfade between two places would show as a step of several samples
+    // A crossfade between two places would show as a step of several samples. The stem's values near
+    // 0.04 are floats one ulp of which is 0.037 samples, and the player interpolates in float: a step
+    // reads up to 0.08 samples off on arm64 and 0.1 on x64 from rounding alone.
+    CHECK (worstStep < 0.15);
 }
 
 // --- FOLLOW LIVE (stems.follow) ------------------------------------------------------------------

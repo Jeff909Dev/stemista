@@ -260,3 +260,23 @@ def test_a_drumless_intro_follows_the_music_and_the_body_stays_locked(tmp_path, 
               for k in range(intro - g.first, len(truth) - g.first - 1)]
     print(f"body clicks at 124: max |error| {np.max(np.abs(errors)):.3f} ms")
     assert np.max(np.abs(errors)) < 1.0
+
+
+def test_the_render_tool_reads_and_writes_any_file_name(tmp_path, render_tool, monkeypatch):
+    """A song folder named after a title in any script, under a user name with a space and accents (on Windows the
+    tool takes its arguments as UTF-16, not in the PC's code page), and an output that already exists is replaced."""
+    from stemista_engine import render as renderlib
+    monkeypatch.setenv("STEMISTA_RENDER_TOOL", str(render_tool))
+    folder = tmp_path / "José Ñandú" / "東京 Ünïcödé — ñ (Extended Mix)"
+    folder.mkdir(parents=True)
+    t = np.arange(SR) / SR
+    audio.write(folder / "vocals.wav", np.stack([np.sin(2 * np.pi * 440 * t)] * 2, axis=1), SR)
+    map_file = folder / "map.json"
+    map_file.write_text(json.dumps({"anchors": [[0.0, 0.0], [1.0, 2.0]], "outputSamples": 2 * SR}), encoding="utf-8")
+    dest = folder / "renders" / "a1" / "vocals.wav"
+    dest.parent.mkdir(parents=True)
+    dest.write_bytes(b"an older render")
+    renderlib.run_tool(map_file, folder / "vocals.wav", dest, 0, False)
+    data, sr = audio.read(dest)
+    assert sr == SR and data.shape == (2 * SR, 2)
+    assert not list(dest.parent.glob("*.part"))

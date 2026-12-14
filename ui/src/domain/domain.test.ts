@@ -119,6 +119,9 @@ describe("format", () => {
     expect(homePath("/home/producer/Music/Stemista/Night Shift")).toBe("~/Music/Stemista/Night Shift");
     expect(homePath(["", "Users", "producer", "Music"].join("/"))).toBe("~/Music");
     expect(folderOf("/a/b/c.wav")).toBe("/a/b");
+    expect(homePath("C:\\Users\\Ana López\\Music\\Stemista")).toBe("~\\Music\\Stemista");
+    expect(homePath("D:\\Stems\\Night Shift")).toBe("D:\\Stems\\Night Shift");
+    expect(folderOf("C:\\Users\\Ana López\\Music\\Stemista\\Night Shift\\drums.wav")).toBe("C:\\Users\\Ana López\\Music\\Stemista\\Night Shift");
   });
 });
 

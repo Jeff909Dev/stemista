@@ -62,11 +62,16 @@ export function shortUrl(url: string): string {
   return bare.length > 32 ? `${bare.slice(0, 31)}…` : bare;
 }
 
-/** "/home/producer/Music/Stemista/Night Shift" (or under /Users) reads "~/Music/Stemista/Night Shift". */
-export const homePath = (path: string): string => path.replace(/^\/Users\/[^/]+(?=\/|$)/, "~").replace(/^\/home\/[^/]+(?=\/|$)/, "~");
+/** "/home/producer/Music/Stemista/Night Shift" (or under /Users) reads "~/Music/Stemista/Night Shift", and
+ *  Windows' "C:\\Users\\producer\\Music\\Stemista" reads "~\\Music\\Stemista". */
+export const homePath = (path: string): string =>
+  path
+    .replace(/^\/Users\/[^/]+(?=\/|$)/, "~")
+    .replace(/^\/home\/[^/]+(?=\/|$)/, "~")
+    .replace(/^[A-Za-z]:\\Users\\[^\\]+(?=\\|$)/i, "~");
 
-/** The folder a file is in. */
-export const folderOf = (file: string): string => file.replace(/\/[^/]*$/, "") || "/";
+/** The folder a file is in, with either separator. */
+export const folderOf = (file: string): string => file.replace(/[\\/][^\\/]*$/, "") || "/";
 
 /** "1 STEM", "3 STEMS". */
 export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "S"}`;

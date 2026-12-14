@@ -7,8 +7,8 @@ from conftest import GOLDEN
 from stemista_engine.key import camelot, label, shift
 from stemista_engine.models import Key
 
-SHIFTS = json.loads((GOLDEN / "key-shift.json").read_text())["cases"]
-CAMELOT = json.loads((GOLDEN / "camelot.json").read_text())["cases"]
+SHIFTS = json.loads((GOLDEN / "key-shift.json").read_text(encoding="utf-8"))["cases"]
+CAMELOT = json.loads((GOLDEN / "camelot.json").read_text(encoding="utf-8"))["cases"]
 
 
 @pytest.mark.parametrize("case", SHIFTS, ids=[c["name"] for c in SHIFTS])

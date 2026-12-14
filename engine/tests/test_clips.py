@@ -4,6 +4,7 @@ cut is made once; the plan puts the range's first beat on the start beat; a rang
 renders here are synthesized: one impulse on every beat."""
 import json
 import os
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -75,7 +76,7 @@ def test_a_print_cut_starts_on_its_first_beat_and_is_exactly_its_beats_long(tmp_
     first = int(round((32.0 - FIRST) * per_beat))
     for stem, file in made.files.items():
         assert file == str(clip_folder(tmp_path, render.id, rng) / f"{stem}.wav")
-        assert file.endswith(f"clips/{render.id}-32-96/{stem}.wav")
+        assert Path(file).as_posix().endswith(f"clips/{render.id}-32-96/{stem}.wav")
         info = sf.info(file)
         assert (info.samplerate, info.channels, info.subtype) == (SR, 2, "FLOAT")  # the render's format
         data, _ = audio.read(file)
@@ -113,10 +114,11 @@ def test_a_cut_to_the_render_end_and_off_the_beat(tmp_path):
     per_beat = 60.0 / 124.0 * SR
     end = Clipper().cut(tmp_path, render, rf, BeatRange(start_beat=-4.0, end_beat=12.0), ["drums"])
     data, _ = audio.read(end.files["drums"])
-    assert len(data) == int(round(16 * per_beat)) and data[0, 0] == 1.0 and "clips/p12400--4-12/" in end.files["drums"]
+    assert len(data) == int(round(16 * per_beat)) and data[0, 0] == 1.0 and \
+        "clips/p12400--4-12/" in Path(end.files["drums"]).as_posix()
     half = Clipper().cut(tmp_path, render, rf, BeatRange(start_beat=0.5, end_beat=2.25), ["drums"])
     data, _ = audio.read(half.files["drums"])
-    assert len(data) == int(round(1.75 * per_beat)) and "-0.5-2.25/" in half.files["drums"]
+    assert len(data) == int(round(1.75 * per_beat)) and "-0.5-2.25/" in Path(half.files["drums"]).as_posix()
     assert clicks_of(data).tolist() == [int(round(b * per_beat)) - int(round(4.5 * per_beat)) for b in (5, 6)]
 
 
@@ -201,7 +203,7 @@ def test_positions_are_lives():
 # -- the plan -------------------------------------------------------------------------------------------------------
 
 def golden(name: str) -> dict:
-    return json.loads((GOLDEN / "engine" / f"{name}.json").read_text())
+    return json.loads((GOLDEN / "engine" / f"{name}.json").read_text(encoding="utf-8"))
 
 
 @pytest.fixture

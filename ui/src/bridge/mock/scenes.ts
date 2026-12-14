@@ -117,6 +117,7 @@ const world = (over: Partial<World> = {}): World => ({
   sendFailure: null,
   sendHangs: false,
   clipFailure: null,
+  clipHold: null,
   ...over,
 });
 

@@ -26,7 +26,7 @@ namespace
 
     juce::File scratch (const juce::String& name)
     {
-        auto dir = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("renders-" + juce::Uuid().toString().substring (0, 8));
+        auto dir = st::paths::home().getChildFile ("renders-" + juce::Uuid().toString().substring (0, 8));
         dir.createDirectory();
         return dir.getChildFile (name);
     }
@@ -291,9 +291,12 @@ TEST_CASE ("editor: every st_command answers: ok, or ok:false with the reason; m
     CHECK (! editor->isResizable());
 
     const auto vocals = constantWav ("vocals.wav", 0.3f, 48000, 1);
-    const auto path = vocals.getFullPathName();
-    const auto ok = [&] (const juce::String& text) { return (bool) send (*editor, juce::JSON::parse (text))["ok"]; };
-    const auto error = [&] (const juce::String& text) { return send (*editor, juce::JSON::parse (text))["error"].toString(); };
+    // In a command's JSON: forward slashes on Windows too, which need no escaping.
+    const auto path = vocals.getFullPathName().replaceCharacter ('\\', '/');
+    const auto command = [] (const juce::String& text) { return juce::JSON::parse (juce::String (sttest::rooted (text.toStdString()))); };
+    const auto ok = [&] (const juce::String& text) { return (bool) send (*editor, command (text))["ok"]; };
+    const auto error = [&] (const juce::String& text) { return send (*editor, command (text))["error"].toString(); };
+    const auto nowhere = juce::File (sttest::onDisk ("/nowhere/x.wav")).getFullPathName();
 
     CHECK (ok (R"({"type":"ui.ready"})"));
     CHECK_EQ (error (R"({"type":"stems.play","fromBeat":0,"launch":"bar"})"), juce::String ("No render loaded: stems.load one first"));
@@ -308,14 +311,14 @@ TEST_CASE ("editor: every st_command answers: ok, or ok:false with the reason; m
     CHECK (! p.pluginState().player->follow.has_value());
     CHECK_EQ (error (R"({"type":"stems.follow","follow":{"fromBeat":"x"}})"), juce::String ("stems.follow follow: fromBeat must be a number"));
     CHECK (ok (R"({"type":"stems.stop"})"));
-    CHECK (ok (R"({"type":"drag.set","items":[{"id":"vocals","file":")" + path + R"(","label":"VOCALS"},{"id":"gone","file":"/nowhere/x.wav","label":"GONE"}]})"));
+    CHECK (ok (R"({"type":"drag.set","items":[{"id":"vocals","file":")" + path + R"(","label":"VOCALS"},{"id":"gone","file":"{root}/nowhere/x.wav","label":"GONE"}]})"));
     CHECK_EQ (editor->dragStrip().chipCount(), (size_t) 2);
     CHECK (ok (R"({"type":"state.save","ui":{"a":1}})"));
     CHECK_EQ (p.savedUi(), juce::JSON::toString (json (R"({"a":1})"), true));
     // No window holds the editor here, and no button is held: the drag says why it did not start.
     CHECK (error (R"({"type":"drag.start","files":[")" + path + R"("]})").isNotEmpty());
-    CHECK_EQ (error (R"({"type":"drag.start","files":["/nowhere/x.wav"]})"), juce::String ("Not found: /nowhere/x.wav"));
-    CHECK_EQ (error (R"({"type":"reveal","file":"/nowhere/x.wav"})"), juce::String ("Not found: /nowhere/x.wav"));
+    CHECK_EQ (error (R"({"type":"drag.start","files":["{root}/nowhere/x.wav"]})"), "Not found: " + nowhere);
+    CHECK_EQ (error (R"({"type":"reveal","file":"{root}/nowhere/x.wav"})"), "Not found: " + nowhere);
     CHECK (ok (R"({"type":"stems.unload"})"));
     CHECK (! p.pluginState().player.has_value());
 
@@ -523,7 +526,7 @@ TEST_CASE ("processor: a render that cannot be read again at a new rate is tried
     CHECK (p.pluginState().player->error.value_or ("").startsWith ("Could not read the render again at 44100 Hz: No vocals file at "));
     // Half a second of timer ticks: no second try.
     juce::MessageManager::getInstance()->runDispatchLoopUntil (500);
-    const auto log = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Logs/Stemista/stemista.log").loadFileAsString();
+    const auto log = st::paths::logs (st::paths::home()).getChildFile ("stemista.log").loadFileAsString();
     int tries = 0;
     for (const auto& line : juce::StringArray::fromLines (log))
         tries += line.contains ("stems: gone again at 44100 Hz") ? 1 : 0;

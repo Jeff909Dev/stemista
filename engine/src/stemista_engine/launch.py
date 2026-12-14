@@ -2,8 +2,10 @@
 
     uv run --directory engine python -m stemista_engine.launch install
 
-writes ~/Library/Application Support/Stemista/engine.json pointing at this virtualenv's Python. The plugin runs
-`python args...` detached, logs to ~/Library/Logs/Stemista/engine.log and sets STEMISTA_PORT to `port`.
+writes engine.json in the engine's folder (paths.py: Application Support on the Mac, AppData/Local on Windows)
+pointing at this virtualenv's Python. The plugin runs `python args...` detached (on Windows with CREATE_NO_WINDOW),
+logs to engine.log in the logs folder and sets STEMISTA_PORT to `port`. The file is ASCII: a path with other
+letters is written as JSON escapes, which every reader decodes the same.
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ def write_engine_json(path: Path | None = None, python: str | None = None, port:
     path = path or default_paths().engine_json
     spec = {"python": python or sys.executable, "args": ARGS, "module": MODULE, "port": port}
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(spec, indent=2) + "\n")
+    path.write_text(json.dumps(spec, indent=2) + "\n", encoding="ascii")
     return spec
 
 

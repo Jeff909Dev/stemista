@@ -58,5 +58,5 @@ def test_a_playlist_and_a_link_to_one_of_its_videos_make_one_job():
 
 def test_engine_json(tmp_path):
     spec = launch.write_engine_json(tmp_path / "engine.json", python="/abs/python")
-    assert json.loads((tmp_path / "engine.json").read_text()) == spec == {
+    assert json.loads((tmp_path / "engine.json").read_text(encoding="utf-8")) == spec == {
         "python": "/abs/python", "args": ["-m", "stemista_engine"], "module": "stemista_engine", "port": 9882}

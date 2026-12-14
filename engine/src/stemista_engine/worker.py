@@ -1,6 +1,7 @@
 """Separation and beat tracking in a child process, so torch never loads in the server, a cancel kills it at
-once, and MPS memory is freed after every job. The parent (providers/real.py) passes one JSON argument and reads
-JSON lines from stdout: {"progress": 0..1}, then {"result": ...} or {"error": ..., "fix": ...}.
+once, and GPU memory (MPS on the Mac, CUDA on a Windows PC with an NVIDIA GPU) is freed after every job. The parent (providers/real.py) passes one JSON argument and reads
+JSON lines from stdout: {"device": "cuda" | "mps" | "cpu"} once torch is loaded, {"progress": 0..1}, then
+{"result": ...} or {"error": ..., "fix": ...}.
 
     python -m stemista_engine.worker separate '{"source", "out", "layout", "quality", "models"}'
     python -m stemista_engine.worker beats '{"source", "checkpoint"}'
@@ -41,6 +42,15 @@ BEAT_FPS = 50
 # back this much louder, so nothing reaches the threshold. Demucs normalises its input itself; the RoFormer models
 # are trained with gain augmentation.
 HEADROOM = 0.5
+
+
+def device(torch) -> str:
+    """Where the models run: an NVIDIA GPU (CUDA), else Apple Silicon's GPU (MPS), else the CPU."""
+    if torch.cuda.is_available():
+        return "cuda"
+    if torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
 
 
 def say(**message) -> None:
@@ -161,9 +171,9 @@ class Separation:
 
             import torch
             from audio_separator.separator import Separator
-            # fp16 for the RoFormer on MPS (2.2x faster for the BS-RoFormer family at the same output to 53.9 dB).
-            # Demucs stays in fp32.
-            fast = model == ROFORMER and torch.backends.mps.is_available()
+            # fp16 for the RoFormer on a GPU (on MPS 2.2x faster for the BS-RoFormer family at the same output to
+            # 53.9 dB). Demucs stays in fp32.
+            fast = model == ROFORMER and device(torch) != "cpu"
             separator = Separator(log_level=logging.WARNING, model_file_dir=str(self.models), output_dir=None,
                                   use_autocast=fast, sample_rate=SEPARATOR_SR, normalization_threshold=1.0,
                                   amplification_threshold=0.0,
@@ -198,13 +208,17 @@ class Separation:
     def close(self) -> None:
         self._loaded.clear()
         import torch
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
         if torch.backends.mps.is_available():
             torch.mps.empty_cache()
 
 
 def separate(args: dict) -> dict:
     import soundfile as sf
+    import torch
 
+    say(device=device(torch))  # audio-separator picks the same one
     source, out = Path(args["source"]), Path(args["out"])
     out.mkdir(parents=True, exist_ok=True)
     mix, sr = sf.read(str(source), dtype="float32", always_2d=True)
@@ -231,7 +245,8 @@ def download(url: str, dest: Path) -> None:
             got += len(chunk)
             if total:
                 shown = model_download(got, total, shown)
-    part.replace(dest)
+    from .files import replace
+    replace(part, dest)
     say(detail=None)
 
 
@@ -271,12 +286,14 @@ def beats(args: dict) -> dict:
         download(BEAT_THIS_URL, checkpoint)
     mix, sr = sf.read(str(args["source"]), dtype="float32", always_2d=True)
     signal = mix.mean(axis=1)
-    device = "mps" if torch.backends.mps.is_available() and not os.environ.get("STEMISTA_BEATS_CPU") else "cpu"
+    where = "cpu" if os.environ.get("STEMISTA_BEATS_CPU") else device(torch)
+    say(device=where)
     try:
-        beat_logits, downbeat_logits = Audio2Frames(str(checkpoint), device=device)(signal, sr)
+        beat_logits, downbeat_logits = Audio2Frames(str(checkpoint), device=where)(signal, sr)
     except Exception:
-        if device == "cpu":
+        if where == "cpu":
             raise
+        say(device="cpu")
         beat_logits, downbeat_logits = Audio2Frames(str(checkpoint), device="cpu")(signal, sr)
     say(progress=0.9)
     b = peaks(beat_logits.cpu().numpy())

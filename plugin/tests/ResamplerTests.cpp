@@ -193,12 +193,13 @@ TEST_CASE ("resampler: a constant stays constant to the last sample, the same ra
 
 #include "../src/audio/AudioFile.h"
 #include "../src/audio/RenderLoader.h"
+#include "../src/engine/Paths.h"
 
 TEST_CASE ("resampler: a whole song's render (6 stems, 6 minutes, 48 kHz files) loads into a 44.1 kHz host (STEMISTA_SLOW=1)")
 {
     if (juce::SystemStats::getEnvironmentVariable ("STEMISTA_SLOW", {}) != "1")
         return;   // 830 MB of WAVs in the scratch home: only on request
-    const auto dir = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("song");
+    const auto dir = st::paths::home().getChildFile ("song");
     dir.createDirectory();
     RenderSource source;
     source.bpm = 124;

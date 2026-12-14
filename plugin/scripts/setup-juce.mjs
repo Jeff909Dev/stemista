@@ -5,9 +5,10 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const JUCE_COMMIT = '501c07674e1ad693085a7e7c398f205c2677f5da'
-const PLUGIN_DIR = new URL('..', import.meta.url).pathname
+const PLUGIN_DIR = fileURLToPath(new URL('..', import.meta.url))
 const JUCE_DIR = join(PLUGIN_DIR, 'JUCE')
 // Another checkout next to this one that pins the same JUCE (any <sibling>/plugin/JUCE) saves the
 // download.

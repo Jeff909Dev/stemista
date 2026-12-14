@@ -48,7 +48,7 @@ class Engine:
 
     def put_settings(self, settings: Settings) -> Settings:
         folder = settings.stems_folder.strip()
-        if not folder or not (folder == "~" or folder.startswith("~/") or os.path.isabs(folder)):
+        if not folder or not (folder == "~" or folder.startswith(("~/", "~\\")) or os.path.isabs(folder)):
             raise bad_request(f"STEMS FOLDER {settings.stems_folder!r} is not a full path",
                               "Pick a folder like ~/Music/Stemista.")
         try:

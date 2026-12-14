@@ -119,13 +119,18 @@ describe("the screen", () => {
   });
 
   it("SEND LOOP: the loop is cut as soon as it is chosen, DRAG and the grips wait for its clips, then drag them", async () => {
-    const { user, of, engine, app } = show("ready");
+    const { user, of, engine, app, plugin } = show("ready");
     await loaded(app);
     const drag = () => screen.getByRole("button", { name: /^Drag to Live/ });
+    // The cut answers only when released, so CUTTING… is seen however slow the machine is.
+    let release = () => {};
+    plugin.engine.world.clipHold = new Promise<void>((resolve) => (release = resolve));
     await user.click(screen.getByRole("radio", { name: "Loop, bars 33–48" }));
     expect(drag().textContent).toMatch(/CUTTING…/);
     expect(drag().hasAttribute("disabled")).toBe(true);
     expect((screen.getByRole("button", { name: "Drag BASS to Live" }) as HTMLButtonElement).disabled).toBe(true);
+    plugin.engine.world.clipHold = null;
+    release();
     await waitFor(() => expect(drag().getAttribute("aria-label")).toBe("Drag to Live: 4 WAV · 16 BARS"));
     const render = app.store.get().loaded!.render;
     expect(engine("POST", /\/clips$/).map((c) => c.body)).toEqual([{ renderId: render.id, startBeat: 128, endBeat: 192, stems: ["vocals", "drums", "bass", "other"] }]);

@@ -5,12 +5,14 @@
 #include "Test.h"
 
 #include "../src/bridge/Contract.h"
+#include "../src/engine/Paths.h"
 
 using namespace st;
 
 namespace
 {
-    juce::var json (const char* text) { return juce::JSON::parse (juce::String::fromUTF8 (text)); }
+    /** The text parsed, its "{root}" paths made absolute on this OS (Test.h rooted). */
+    juce::var json (const char* text) { return juce::JSON::parse (juce::String::fromUTF8 (sttest::rooted (text).c_str())); }
     std::string shape (const juce::var& v) { return juce::JSON::toString (v, true).toStdString(); }
 
     std::string errorOf (const bridge::ParsedCommand& parsed)
@@ -73,7 +75,7 @@ TEST_CASE ("contract: engine carries the method, the path and the body; a bad me
 TEST_CASE ("contract: stems.load needs a song, a render, a bpm above 0, a first beat and each stem's absolute file once")
 {
     const auto load = parsed<cmd::StemsLoad> (R"({"type":"stems.load","songId":"s1","renderId":"r1","bpm":124,"firstBeat":-8,)"
-                                              R"("files":[{"stem":"vocals","file":"/m/v.wav"},{"stem":"drums","file":"/m/d.wav"}]})");
+                                              R"("files":[{"stem":"vocals","file":"{root}/m/v.wav"},{"stem":"drums","file":"{root}/m/d.wav"}]})");
     CHECK_EQ (load.songId, std::string ("s1"));
     CHECK_EQ (load.renderId, std::string ("r1"));
     CHECK_EQ (load.bpm, 124.0);
@@ -81,32 +83,32 @@ TEST_CASE ("contract: stems.load needs a song, a render, a bpm above 0, a first 
     CHECK_EQ (load.files.size(), (size_t) 2);
     if (load.files.size() == 2)
     {
-        CHECK (load.files[0] == (StemFile { StemId::vocals, juce::File ("/m/v.wav") }));
-        CHECK (load.files[1] == (StemFile { StemId::drums, juce::File ("/m/d.wav") }));
+        CHECK (load.files[0] == (StemFile { StemId::vocals, juce::File (sttest::onDisk ("/m/v.wav")) }));
+        CHECK (load.files[1] == (StemFile { StemId::drums, juce::File (sttest::onDisk ("/m/d.wav")) }));
     }
     // All six stems.
     CHECK_EQ (parsed<cmd::StemsLoad> (R"({"type":"stems.load","songId":"s","renderId":"r","bpm":123.62,"firstBeat":0,"files":[)"
-                                      R"({"stem":"vocals","file":"/a"},{"stem":"drums","file":"/b"},{"stem":"bass","file":"/c"},)"
-                                      R"({"stem":"piano","file":"/d"},{"stem":"guitar","file":"/e"},{"stem":"other","file":"/f"}]})").files.size(),
+                                      R"({"stem":"vocals","file":"{root}/a"},{"stem":"drums","file":"{root}/b"},{"stem":"bass","file":"{root}/c"},)"
+                                      R"({"stem":"piano","file":"{root}/d"},{"stem":"guitar","file":"{root}/e"},{"stem":"other","file":"{root}/f"}]})").files.size(),
               (size_t) 6);
 
-    CHECK_EQ (errorOf (R"({"type":"stems.load","renderId":"r","bpm":124,"firstBeat":0,"files":[{"stem":"vocals","file":"/a"}]})"),
+    CHECK_EQ (errorOf (R"({"type":"stems.load","renderId":"r","bpm":124,"firstBeat":0,"files":[{"stem":"vocals","file":"{root}/a"}]})"),
               std::string ("stems.load: songId must be a non-empty string"));
-    CHECK_EQ (errorOf (R"({"type":"stems.load","songId":"s","renderId":"","bpm":124,"firstBeat":0,"files":[{"stem":"vocals","file":"/a"}]})"),
+    CHECK_EQ (errorOf (R"({"type":"stems.load","songId":"s","renderId":"","bpm":124,"firstBeat":0,"files":[{"stem":"vocals","file":"{root}/a"}]})"),
               std::string ("stems.load: renderId must be a non-empty string"));
-    CHECK_EQ (errorOf (R"({"type":"stems.load","songId":"s","renderId":"r","bpm":0,"firstBeat":0,"files":[{"stem":"vocals","file":"/a"}]})"),
+    CHECK_EQ (errorOf (R"({"type":"stems.load","songId":"s","renderId":"r","bpm":0,"firstBeat":0,"files":[{"stem":"vocals","file":"{root}/a"}]})"),
               std::string ("stems.load: bpm must be a number above 0"));
-    CHECK_EQ (errorOf (R"({"type":"stems.load","songId":"s","renderId":"r","bpm":124,"firstBeat":"0","files":[{"stem":"vocals","file":"/a"}]})"),
+    CHECK_EQ (errorOf (R"({"type":"stems.load","songId":"s","renderId":"r","bpm":124,"firstBeat":"0","files":[{"stem":"vocals","file":"{root}/a"}]})"),
               std::string ("stems.load: firstBeat must be a number"));
     CHECK_EQ (errorOf (R"({"type":"stems.load","songId":"s","renderId":"r","bpm":124,"firstBeat":0,"files":[]})"),
               std::string ("stems.load: files must be a non-empty array"));
-    CHECK_EQ (errorOf (R"({"type":"stems.load","songId":"s","renderId":"r","bpm":124,"firstBeat":0,"files":[{"stem":"voice","file":"/a"}]})"),
+    CHECK_EQ (errorOf (R"({"type":"stems.load","songId":"s","renderId":"r","bpm":124,"firstBeat":0,"files":[{"stem":"voice","file":"{root}/a"}]})"),
               std::string ("stems.load file: stem must be one of vocals, drums, bass, piano, guitar, other"));
     CHECK_EQ (errorOf (R"({"type":"stems.load","songId":"s","renderId":"r","bpm":124,"firstBeat":0,"files":[{"stem":"vocals","file":"a.wav"}]})"),
               std::string ("stems.load file: file must be an absolute path"));
-    CHECK_EQ (errorOf (R"({"type":"stems.load","songId":"s","renderId":"r","bpm":124,"firstBeat":0,"files":[{"stem":"bass","file":"/a"},{"stem":"bass","file":"/b"}]})"),
+    CHECK_EQ (errorOf (R"({"type":"stems.load","songId":"s","renderId":"r","bpm":124,"firstBeat":0,"files":[{"stem":"bass","file":"{root}/a"},{"stem":"bass","file":"{root}/b"}]})"),
               std::string ("stems.load file: stem must name each stem once"));
-    CHECK_EQ (errorOf (R"({"type":"stems.load","songId":"s","renderId":"r","bpm":124,"firstBeat":0,"files":["/a"]})"),
+    CHECK_EQ (errorOf (R"({"type":"stems.load","songId":"s","renderId":"r","bpm":124,"firstBeat":0,"files":["{root}/a"]})"),
               std::string ("stems.load file must be an object"));
 }
 
@@ -162,16 +164,16 @@ TEST_CASE ("contract: stems.follow is a start mark to follow the host's transpor
 
 TEST_CASE ("contract: drag.set lists chips, one bad item refuses the whole command; drag.start needs absolute files")
 {
-    const auto set = parsed<cmd::DragSet> (R"({"type":"drag.set","items":[{"id":"vocals","file":"/r/vocals.wav","label":"VOCALS"},{"id":"drums","file":"/r/drums.wav","label":"DRUMS"}]})");
+    const auto set = parsed<cmd::DragSet> (R"({"type":"drag.set","items":[{"id":"vocals","file":"{root}/r/vocals.wav","label":"VOCALS"},{"id":"drums","file":"{root}/r/drums.wav","label":"DRUMS"}]})");
     CHECK_EQ (set.items.size(), (size_t) 2);
     if (set.items.size() == 2)
-        CHECK (set.items[1] == (DragItem { "drums", juce::File ("/r/drums.wav"), "DRUMS" }));
+        CHECK (set.items[1] == (DragItem { "drums", juce::File (sttest::onDisk ("/r/drums.wav")), "DRUMS" }));
     CHECK (parsed<cmd::DragSet> (R"({"type":"drag.set","items":[]})").items.empty());
-    CHECK_EQ (errorOf (R"({"type":"drag.set","items":[{"id":"a","file":"/x/a.wav"}]})"), std::string ("drag.set item: label must be a non-empty string"));
+    CHECK_EQ (errorOf (R"({"type":"drag.set","items":[{"id":"a","file":"{root}/x/a.wav"}]})"), std::string ("drag.set item: label must be a non-empty string"));
     CHECK_EQ (errorOf (R"({"type":"drag.set","items":[{"id":"a","file":"x/a.wav","label":"A"}]})"), std::string ("drag.set item: file must be an absolute path"));
     CHECK_EQ (errorOf (R"({"type":"drag.set"})"), std::string ("drag.set: items must be an array"));
 
-    const auto start = parsed<cmd::DragStart> (R"({"type":"drag.start","files":["/r/vocals.wav","/r/bass.wav"]})");
+    const auto start = parsed<cmd::DragStart> (R"({"type":"drag.start","files":["{root}/r/vocals.wav","{root}/r/bass.wav"]})");
     CHECK_EQ (start.files.size(), (size_t) 2);
     CHECK_EQ (errorOf (R"({"type":"drag.start","files":[]})"), std::string ("drag.start: files must be a non-empty array"));
     CHECK_EQ (errorOf (R"({"type":"drag.start","files":["vocals.wav"]})"), std::string ("drag.start: files must hold absolute paths"));
@@ -183,12 +185,14 @@ TEST_CASE ("contract: state.save keeps any object; reveal needs an absolute file
     CHECK_EQ (shape (parsed<cmd::StateSave> (R"({"type":"state.save","ui":{"song":"s1","tempo":{"target":"live"}}})").ui),
               shape (json (R"({"song":"s1","tempo":{"target":"live"}})")));
     CHECK_EQ (errorOf (R"({"type":"state.save","ui":"x"})"), std::string ("state.save: ui must be an object"));
-    CHECK_EQ (parsed<cmd::Reveal> (R"({"type":"reveal","file":"/x/a.wav"})").file.getFullPathName(), juce::String ("/x/a.wav"));
+    // Copies: getFullPathName is a reference into a File that goes with the full expression.
+    CHECK_EQ (juce::String (parsed<cmd::Reveal> (R"({"type":"reveal","file":"{root}/x/a.wav"})").file.getFullPathName()),
+              juce::String (juce::File (sttest::onDisk ("/x/a.wav")).getFullPathName()));
     CHECK_EQ (errorOf (R"({"type":"reveal","file":""})"), std::string ("reveal: file must be a non-empty string"));
     CHECK_EQ (errorOf (R"({"type":"reveal","file":"Music/Stemista"})"), std::string ("reveal: file must be an absolute path"));
     // The engine's stemsFolder is "~/Music/Stemista" by default: the home's.
-    CHECK_EQ (parsed<cmd::Reveal> (R"({"type":"reveal","file":"~/Music/Stemista"})").file.getFullPathName(),
-              juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Music/Stemista").getFullPathName());
+    CHECK_EQ (juce::String (parsed<cmd::Reveal> (R"({"type":"reveal","file":"~/Music/Stemista"})").file.getFullPathName()),
+              juce::String (st::paths::home().getChildFile ("Music/Stemista").getFullPathName()));
     CHECK_EQ (errorOf (R"({"type":"state.save","ui":[1]})"), std::string ("state.save: ui must be an object"));
 }
 
@@ -273,7 +277,7 @@ TEST_CASE ("contract: the session keeps the ui and the player's render, mix, loo
     Session session;
     session.ui = juce::JSON::toString (json (R"({"song":"s1","keyTarget":"live"})"), true);
     SavedPlayer p;
-    p.load = cmd::StemsLoad { "s1", "r2", 124, -8, { { StemId::vocals, juce::File ("/m/v.wav") }, { StemId::bass, juce::File ("/m/b.wav") } } };
+    p.load = cmd::StemsLoad { "s1", "r2", 124, -8, { { StemId::vocals, juce::File (sttest::onDisk ("/m/v.wav")) }, { StemId::bass, juce::File (sttest::onDisk ("/m/b.wav")) } } };
     p.launch = LaunchQuantize::beat;
     p.loop = LoopRegion { 64, 128 };
     p.follow = Follow { 64 };
@@ -292,8 +296,8 @@ TEST_CASE ("contract: the session keeps the ui and the player's render, mix, loo
     p.follow.reset();
     session.player = p;
     CHECK (bridge::sessionFromJson (bridge::sessionToJson (session)) == std::optional<Session> (session));
-    const auto older = bridge::sessionFromJson (R"({"stemista":1,"player":{"load":{"songId":"s","renderId":"r","bpm":124,"firstBeat":0,)"
-                                                R"("files":[{"stem":"vocals","file":"/m/v.wav"}]},"launch":"bar","loop":null,"mix":{}}})");
+    const auto older = bridge::sessionFromJson (sttest::rooted (R"({"stemista":1,"player":{"load":{"songId":"s","renderId":"r","bpm":124,"firstBeat":0,)"
+                                                                R"("files":[{"stem":"vocals","file":"{root}/m/v.wav"}]},"launch":"bar","loop":null,"mix":{}}})"));
     CHECK (older && older->player && ! older->player->follow.has_value());
 
     CHECK (bridge::sessionFromJson (R"({"stemista":1})") == std::optional<Session> (Session {}));

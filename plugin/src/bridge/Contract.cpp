@@ -1,5 +1,7 @@
 #include "Contract.h"
 
+#include "../engine/Paths.h"
+
 #include <cmath>
 #include <set>
 
@@ -103,9 +105,9 @@ namespace
         juce::File file (const char* name)
         {
             const auto path = text (name);
-            if (error.empty() && ! juce::File::isAbsolutePath (path))
+            if (error.empty() && ! paths::isAbsoluteOrHome (path))
                 fail (name, "must be an absolute path");
-            return error.empty() ? juce::File (path) : juce::File();
+            return error.empty() ? paths::expandHome (path) : juce::File();
         }
 
         std::optional<StemId> stem (const char* name)
@@ -261,12 +263,12 @@ namespace
         if (const auto* files = f.array ("files", true))
             for (const auto& path : *files)
             {
-                if (! path.isString() || ! juce::File::isAbsolutePath (path.toString()))
+                if (! path.isString() || ! paths::isAbsoluteOrHome (path.toString()))
                 {
                     f.fail ("files", "must hold absolute paths");
                     break;
                 }
-                c.files.push_back (juce::File (path.toString()));
+                c.files.push_back (paths::expandHome (path.toString()));
             }
         return c;
     }

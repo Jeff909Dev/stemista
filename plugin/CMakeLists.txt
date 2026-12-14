@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Stemista VERSION 0.1.0 LANGUAGES C CXX OBJC OBJCXX)
+project(Stemista VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,12 +16,20 @@ if(NOT STEMISTA_NAME MATCHES "^[A-Za-z0-9][A-Za-z0-9 .-]*$")
 endif()
 
 if(APPLE)
+    enable_language(OBJC OBJCXX)
     # Native arch by default (fast local builds); STEMISTA_UNIVERSAL=ON for arm64 + x86_64.
     option(STEMISTA_UNIVERSAL "Build a universal binary" OFF)
     if(STEMISTA_UNIVERSAL)
         set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "" FORCE)
     endif()
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "" FORCE)
+endif()
+
+if(MSVC)
+    # The static C runtime: the plugin needs no Visual C++ redistributable on the user's PC. The
+    # sources are UTF-8, and so are their strings in the binaries.
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    add_compile_options(/utf-8)
 endif()
 
 if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/JUCE/CMakeLists.txt")
@@ -55,7 +63,20 @@ set(STEMISTA_JUCE_DEFINES
 
 # Listed after JUCE's warning flags so it wins: the tests compare floats exactly on purpose.
 add_library(stemista_warnings INTERFACE)
-target_compile_options(stemista_warnings INTERFACE -Wno-float-equal)
+if(NOT MSVC)
+    target_compile_options(stemista_warnings INTERFACE -Wno-float-equal)
+endif()
+
+# What the editor needs from the OS (src/plugin/PlatformSupport.h).
+if(APPLE)
+    set(STEMISTA_PLATFORM_SOURCES src/plugin/MacSupport.mm)
+    set(STEMISTA_FORMATS VST3 AU Standalone)
+elseif(WIN32)
+    set(STEMISTA_PLATFORM_SOURCES src/plugin/WinSupport.cpp)
+    set(STEMISTA_FORMATS VST3 Standalone)
+else()
+    message(FATAL_ERROR "Stemista builds on macOS and Windows")
+endif()
 
 # ==============================================================================
 # The build id: scripts/build-plugin.mjs passes, on every build, the number of commits up to the
@@ -86,14 +107,15 @@ juce_add_plugin(Stemista
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     AU_MAIN_TYPE kAudioUnitType_MusicDevice
     VST3_CATEGORIES Instrument
-    FORMATS VST3 AU Standalone
+    NEEDS_WEBVIEW2 TRUE
+    FORMATS ${STEMISTA_FORMATS}
 )
 
 target_sources(Stemista PRIVATE
     ${STEMISTA_CORE_SOURCES}
     src/plugin/PluginProcessor.cpp
     src/plugin/PluginEditor.cpp
-    src/plugin/MacSupport.mm
+    ${STEMISTA_PLATFORM_SOURCES}
 )
 
 # Only this file sees the build id, so a new commit recompiles it and nothing else.
@@ -104,6 +126,23 @@ target_compile_definitions(Stemista PUBLIC
     ${STEMISTA_JUCE_DEFINES}
     JUCE_WEB_BROWSER=1
 )
+
+if(WIN32)
+    # WebView2 loads at run time, through the WebView2Loader.dll copied next to each binary: the
+    # statically linked loader cannot find the Edge runtime inside some hosts (FL Studio, Cubase,
+    # Studio One), JUCE falls back to Internet Explorer and the page stays blank. NEEDS_WEBVIEW2
+    # brings the SDK's headers; the editor points JUCE at the DLL with withDLLLocation().
+    if(NOT WebView2_root_dir)
+        message(FATAL_ERROR "The Microsoft.Web.WebView2 NuGet package was not found (plugin/scripts/build-plugin.mjs --webview2 <dir>)")
+    endif()
+    set(STEMISTA_WEBVIEW2_LOADER "${WebView2_root_dir}/build/native/x64/WebView2Loader.dll")
+    target_compile_definitions(Stemista PUBLIC JUCE_USE_WIN_WEBVIEW2=1)
+    foreach(format VST3 Standalone)
+        add_custom_command(TARGET Stemista_${format} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${STEMISTA_WEBVIEW2_LOADER}" "$<TARGET_FILE_DIR:Stemista_${format}>"
+            COMMENT "WebView2Loader.dll next to the ${format} binary")
+    endforeach()
+endif()
 
 target_link_libraries(Stemista
     PRIVATE
@@ -120,20 +159,22 @@ target_link_libraries(Stemista
 # ==============================================================================
 # Tests. Built and run by scripts/run-tests.mjs. They host the processor and its editor as a plugin
 # host does (the editor is never put on the desktop: no window).
-juce_add_console_app(StemistaTests PRODUCT_NAME "StemistaTests")
+juce_add_console_app(StemistaTests PRODUCT_NAME "StemistaTests" NEEDS_WEBVIEW2 TRUE)
 set_target_properties(StemistaTests PROPERTIES EXCLUDE_FROM_ALL TRUE)
 
 target_sources(StemistaTests PRIVATE
     ${STEMISTA_CORE_SOURCES}
     src/plugin/PluginProcessor.cpp
     src/plugin/PluginEditor.cpp
-    src/plugin/MacSupport.mm
+    ${STEMISTA_PLATFORM_SOURCES}
     tests/TestMain.cpp
     tests/Allocations.cpp
     tests/AudioFileTests.cpp
     tests/AudioThreadTests.cpp
     tests/ContractTests.cpp
+    tests/DragWindowsTests.cpp
     tests/EngineTests.cpp
+    tests/FakeEngine.cpp
     tests/GoldenTests.cpp
     tests/HoverRelayTests.cpp
     tests/ProcessorTests.cpp
@@ -161,6 +202,13 @@ target_link_libraries(StemistaTests PRIVATE
 
 set_target_properties(StemistaTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 
+if(WIN32)
+    target_compile_definitions(StemistaTests PRIVATE JUCE_USE_WIN_WEBVIEW2=1)
+    add_custom_command(TARGET StemistaTests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${STEMISTA_WEBVIEW2_LOADER}" "$<TARGET_FILE_DIR:StemistaTests>"
+        COMMENT "WebView2Loader.dll next to the test binary")
+endif()
+
 # ==============================================================================
 # The host check (scripts/host-check.mjs). It loads the built VST3 as a DAW does, through JUCE's
 # headless VST3 host, so the instance has no editor and no window can exist. Not in Stemista_All.
@@ -175,5 +223,20 @@ target_link_libraries(StemistaHostCheck PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags
     stemista_warnings
-    "-framework CoreGraphics"
 )
+if(APPLE)
+    target_link_libraries(StemistaHostCheck PRIVATE "-framework CoreGraphics")
+endif()
+
+# ==============================================================================
+# scripts/vst3-buses.mjs: the VST3's buses as a host reads them through the SDK alone, with nothing of
+# JUCE's hosting in between. Not in Stemista_All.
+set(STEMISTA_VST3_SDK "${CMAKE_CURRENT_SOURCE_DIR}/JUCE/modules/juce_audio_processors_headless/format_types/VST3_SDK")
+add_executable(StemistaVst3Buses EXCLUDE_FROM_ALL scripts/vst3-buses.cpp "${STEMISTA_VST3_SDK}/pluginterfaces/base/funknown.cpp")
+target_include_directories(StemistaVst3Buses PRIVATE "${STEMISTA_VST3_SDK}")
+set_target_properties(StemistaVst3Buses PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools")
+if(APPLE)
+    target_link_libraries(StemistaVst3Buses PRIVATE "-framework CoreFoundation")
+elseif(WIN32)
+    target_link_libraries(StemistaVst3Buses PRIVATE ole32)
+endif()

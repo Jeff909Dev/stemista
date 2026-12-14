@@ -7,6 +7,10 @@
 #include <cstdlib>
 #include <new>
 
+#ifdef _WIN32
+ #include <malloc.h>
+#endif
+
 namespace sttest
 {
     namespace
@@ -39,9 +43,14 @@ namespace
     void* allocateAligned (std::size_t size, std::align_val_t align)
     {
         note();
+       #ifdef _WIN32
+        if (void* p = _aligned_malloc (size == 0 ? 1 : size, std::max (sizeof (void*), (std::size_t) align)))
+            return p;
+       #else
         void* p = nullptr;
         if (posix_memalign (&p, std::max (sizeof (void*), (std::size_t) align), size == 0 ? 1 : size) == 0)
             return p;
+       #endif
         throw std::bad_alloc();
     }
 
@@ -50,6 +59,18 @@ namespace
         if (p != nullptr)
             note();
         std::free (p);
+    }
+
+    /** What allocateAligned gave: Windows frees it with _aligned_free, not free. */
+    void releaseAligned (void* p) noexcept
+    {
+       #ifdef _WIN32
+        if (p != nullptr)
+            note();
+        _aligned_free (p);
+       #else
+        release (p);
+       #endif
     }
 }
 
@@ -63,7 +84,7 @@ void operator delete (void* p) noexcept { release (p); }
 void operator delete[] (void* p) noexcept { release (p); }
 void operator delete (void* p, std::size_t) noexcept { release (p); }
 void operator delete[] (void* p, std::size_t) noexcept { release (p); }
-void operator delete (void* p, std::align_val_t) noexcept { release (p); }
-void operator delete[] (void* p, std::align_val_t) noexcept { release (p); }
-void operator delete (void* p, std::size_t, std::align_val_t) noexcept { release (p); }
-void operator delete[] (void* p, std::size_t, std::align_val_t) noexcept { release (p); }
+void operator delete (void* p, std::align_val_t) noexcept { releaseAligned (p); }
+void operator delete[] (void* p, std::align_val_t) noexcept { releaseAligned (p); }
+void operator delete (void* p, std::size_t, std::align_val_t) noexcept { releaseAligned (p); }
+void operator delete[] (void* p, std::size_t, std::align_val_t) noexcept { releaseAligned (p); }

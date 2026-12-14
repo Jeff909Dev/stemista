@@ -5,7 +5,8 @@
 // Builds the plugin (build-plugin.mjs) and StemistaHostCheck, checks the VST3's buses through the
 // SDK (vst3-buses.mjs), then loads the VST3 through JUCE's headless VST3 host at 44.1 and 48 kHz,
 // in blocks of 512 and 333 (plugin/tools/host-check/HostCheck.cpp). Everything runs in a scratch
-// home that goes afterwards: nothing is installed and nothing under ~/Library is touched.
+// home that goes afterwards (CFFIXED_USER_HOME on macOS, STEMISTA_HOME on Windows): nothing is
+// installed and nothing in the user's own home is touched.
 //
 // auval is not run: it only finds an AU installed in a Components folder.
 //
@@ -15,7 +16,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { cpus, tmpdir } from 'node:os'
 import { NAME } from './product.mjs'
-import { PLUGIN, buildDir, bundles } from './artefacts.mjs'
+import { PLUGIN, WIN, buildDir, bundles, tool } from './artefacts.mjs'
 import { buildId } from './build-id.mjs'
 
 const BUILD = buildDir(false)
@@ -40,7 +41,8 @@ rows.push({ check: 'vst3-buses: instrument, stereo out, no input', config: 'all'
 step('VST3 in a headless host')
 const home = mkdtempSync(join(tmpdir(), 'stemista-host-check-'))
 try {
-  const host = spawnSync(join(BUILD, 'host-check/StemistaHostCheck'), [BUNDLES.vst3], { encoding: 'utf8', env: { ...process.env, CFFIXED_USER_HOME: home } })
+  const env = { ...process.env, CFFIXED_USER_HOME: home, ...(WIN ? { STEMISTA_HOME: home } : {}) }
+  const host = spawnSync(tool('host-check', 'StemistaHostCheck'), [BUNDLES.vst3], { encoding: 'utf8', env })
   for (const line of host.stdout.split('\n').filter((l) => l.startsWith('{'))) rows.push(JSON.parse(line))
   // Exit 1 means a check failed; anything else (a crash, a bad argument) stopped it half way.
   if (host.status !== 0 && host.status !== 1)

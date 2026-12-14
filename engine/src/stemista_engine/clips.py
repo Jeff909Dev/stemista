@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import bisect
 import math
-import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -25,6 +24,7 @@ import numpy as np
 import soundfile as sf
 
 from .errors import bad_request, not_found
+from .files import replace
 from .grid import BEATS_PER_BAR
 from .models import BeatRange, Render
 
@@ -148,7 +148,7 @@ def cut_file(src: Path, dest: Path, first: int, frames: int) -> None:
             data[:len(got)] = got
     tmp = dest.with_name(dest.name + ".part.wav")
     sf.write(str(tmp), data, sr, subtype=subtype, format="WAV")
-    os.replace(tmp, dest)
+    replace(tmp, dest)
 
 
 def _fresh(dest: Path, src: Path) -> bool:

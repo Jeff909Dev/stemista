@@ -9,6 +9,7 @@ import itertools
 import json
 import re
 import socket
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Callable
@@ -65,17 +66,44 @@ class BridgeDown(Exception):
         return EngineError(REASON[self.status], FIX[self.status], 503)
 
 
-def user_libraries() -> list[Path]:
-    """Every User Library a Live version's Library.cfg names, then the default one."""
+def windows_documents() -> Path | None:
+    """Windows' Documents folder as the shell knows it (CSIDL_PERSONAL), which OneDrive may have moved to
+    ~/OneDrive/Documents; None elsewhere or when the shell does not say."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    buffer = ctypes.create_unicode_buffer(32768)
+    if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buffer) != 0 or not buffer.value:
+        return None
+    return Path(buffer.value)
+
+
+def user_libraries(home: Path | None = None, platform: str = sys.platform) -> list[Path]:
+    """Every User Library a Live version's Library.cfg names, then the default one.
+
+        Mac      ~/Library/Preferences/Ableton/Live */Library.cfg               ~/Music/Ableton/User Library
+        Windows  ~/AppData/Roaming/Ableton/Live */Preferences/Library.cfg   <Documents>/Ableton/User Library
+
+    On Windows <Documents> is the shell's Documents folder (where Live and the installer put the default library,
+    under OneDrive when it moved Documents there), then ~/Documents when that differs. `home` (tests) stands in
+    for the user's home and skips the shell."""
+    shell = windows_documents() if platform == "win32" and home is None else None
+    home = Path.home() if home is None else home
+    if platform == "win32":
+        configs = (home / "AppData" / "Roaming" / "Ableton").glob("Live */Preferences/Library.cfg")
+        documents = list(dict.fromkeys([d for d in (shell, home / "Documents") if d is not None]))
+        defaults = [d / "Ableton" / "User Library" for d in documents]
+    else:
+        configs = (home / "Library" / "Preferences" / "Ableton").glob("Live */Library.cfg")
+        defaults = [home / "Music" / "Ableton" / "User Library"]
     found: list[Path] = []
-    for cfg in sorted((Path.home() / "Library" / "Preferences" / "Ableton").glob("Live */Library.cfg")):
+    for cfg in sorted(configs):
         try:
             project = ET.parse(cfg).getroot().find(".//UserLibrary/LibraryProject")
             found.append(Path(project.find("ProjectPath").get("Value")) / project.find("ProjectName").get("Value"))
         except (ET.ParseError, AttributeError, TypeError, OSError):
             continue
-    found.append(Path.home() / "Music" / "Ableton" / "User Library")
-    return found
+    return found + defaults
 
 
 def version(text: str) -> tuple[int, ...]:

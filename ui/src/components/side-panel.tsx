@@ -1,5 +1,6 @@
 import { useRef, useState, type ClipboardEvent } from "react";
 import { homePath } from "../domain/format";
+import { defaultStemsFolder, fileManager } from "../lib/platform";
 import { foldPaste, isDone } from "../domain/queue";
 import { songOf } from "../state/derive";
 import { valueOf } from "../state/model";
@@ -47,8 +48,8 @@ export function SidePanel() {
         ))}
       </ul>
       <div className="flex h-7 flex-none items-center gap-2 border-t border-[var(--border)] pt-3" style={{ boxSizing: "content-box" }} title={song ? `${song.title}'s stems and renders` : "Where new songs go"}>
-        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--st-soft)]">{folder ? homePath(folder) : "~/Music/Stemista"}</span>
-        <ChipButton disabled={!folder} onClick={() => folder && actions.reveal(folder)} ariaLabel={song ? `Show ${song.title}'s folder in Finder` : "Show the stems folder in Finder"}>
+        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-[var(--st-soft)]">{folder ? homePath(folder) : defaultStemsFolder()}</span>
+        <ChipButton disabled={!folder} onClick={() => folder && actions.reveal(folder)} ariaLabel={song ? `Show ${song.title}'s folder in ${fileManager()}` : `Show the stems folder in ${fileManager()}`}>
           REVEAL
         </ChipButton>
       </div>

@@ -1,6 +1,6 @@
 {
   "name": "stemista",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
@@ -21,6 +21,8 @@
     "plugin:buses": "node plugin/scripts/vst3-buses.mjs",
     "installer": "node plugin/installer/build-installer.mjs",
     "installer:test": "bash plugin/installer/tests/test-scripts.sh",
+    "installer:win": "node plugin/installer/win/build-installer.mjs",
+    "installer:win:test": "powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File plugin/installer/win/tests/test-scripts.ps1",
     "icon": "node plugin/scripts/make-icon.mjs",
     "engine:install": "uv sync --directory engine && uv run --directory engine python -m stemista_engine.tool build && uv run --directory engine python -m stemista_engine.launch install",
     "engine:render": "uv run --directory engine python -m stemista_engine.tool build",

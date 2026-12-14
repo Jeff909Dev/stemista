@@ -1,7 +1,7 @@
 // Prints the audio buses a VST3 bundle declares, as a VST3 host reads them through the SDK's own
 // interfaces: for each bus its direction, name, channels, type (main or aux) and whether it is
 // active by default, and the class's subcategories. Stemista is an instrument with one stereo
-// output and no input. Built and run by vst3-buses.mjs.
+// output and no input. Built (CMake target StemistaVst3Buses) and run by vst3-buses.mjs.
 //
 //   vst3-buses <path to .vst3>
 
@@ -10,8 +10,15 @@
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
 #include "pluginterfaces/vst/ivstcomponent.h"
 
-#include <CoreFoundation/CoreFoundation.h>
-#include <dlfcn.h>
+#ifdef _WIN32
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #include <windows.h>
+#else
+ #include <CoreFoundation/CoreFoundation.h>
+ #include <dlfcn.h>
+#endif
 
 #include <cstdio>
 #include <string>
@@ -39,14 +46,31 @@ int main (int argc, char** argv)
 {
     if (argc != 2)
         return fail ("usage: vst3-buses <path to .vst3>");
-    const std::string bundlePath = argv[1];
-    const auto name = bundlePath.substr (bundlePath.find_last_of ('/') + 1, bundlePath.rfind (".vst3") - bundlePath.find_last_of ('/') - 1);
+    std::string bundlePath = argv[1];
+    while (bundlePath.size() > 1 && (bundlePath.back() == '/' || bundlePath.back() == '\\'))
+        bundlePath.pop_back();
+    const auto slash = bundlePath.find_last_of ("/\\");
+    const auto name = bundlePath.substr (slash + 1, bundlePath.rfind (".vst3") - slash - 1);
+    using GetFactory = IPluginFactory* (*)();
+   #ifdef _WIN32
+    // The module of a VST3 bundle on Windows: Contents/x86_64-win/<name>.vst3, a DLL. The path is ASCII
+    // here (the build tree).
+    HMODULE module = LoadLibraryA ((bundlePath + "\\Contents\\x86_64-win\\" + name + ".vst3").c_str());
+    if (module == nullptr)
+        return fail (("LoadLibrary failed, error " + std::to_string (GetLastError())).c_str());
+    using InitDll = bool (*)();
+    auto init = (InitDll) GetProcAddress (module, "InitDll");
+    auto getFactory = (GetFactory) GetProcAddress (module, "GetPluginFactory");
+    if (getFactory == nullptr)
+        return fail ("not a VST3 module (no GetPluginFactory)");
+    if (init != nullptr && ! init())
+        return fail ("InitDll failed");
+   #else
     void* module = dlopen ((bundlePath + "/Contents/MacOS/" + name).c_str(), RTLD_NOW | RTLD_LOCAL);
     if (module == nullptr)
         return fail (dlerror());
 
     using BundleEntry = bool (*) (CFBundleRef);
-    using GetFactory = IPluginFactory* (*)();
     auto entry = (BundleEntry) dlsym (module, "bundleEntry");
     auto getFactory = (GetFactory) dlsym (module, "GetPluginFactory");
     if (entry == nullptr || getFactory == nullptr)
@@ -57,6 +81,7 @@ int main (int argc, char** argv)
     auto* bundle = CFBundleCreate (nullptr, url);
     if (bundle == nullptr || ! entry (bundle))
         return fail ("bundleEntry failed");
+   #endif
 
     auto* factory = getFactory();
     if (factory == nullptr)

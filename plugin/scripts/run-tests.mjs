@@ -5,22 +5,18 @@ import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { cpus } from 'node:os'
+import { PLUGIN, buildDir, configureArgs, tool } from './artefacts.mjs'
 import { buildId } from './build-id.mjs'
 
-const PLUGIN_DIR = new URL('..', import.meta.url).pathname
-const BUILD_DIR = join(PLUGIN_DIR, 'build')
+const BUILD_DIR = buildDir(false)
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit' })
 
-if (!existsSync(join(PLUGIN_DIR, 'JUCE/CMakeLists.txt'))) run('node', [join(PLUGIN_DIR, 'scripts/setup-juce.mjs')])
-if (!existsSync(join(BUILD_DIR, 'CMakeCache.txt'))) {
-  const id = buildId()
-  run('cmake', ['-S', PLUGIN_DIR, '-B', BUILD_DIR, '-DCMAKE_BUILD_TYPE=Release', `-DSTEMISTA_BUILD_NUMBER=${id.number}`, `-DSTEMISTA_COMMIT=${id.commit}`])
-}
+if (!existsSync(join(PLUGIN, 'JUCE/CMakeLists.txt'))) run('node', [join(PLUGIN, 'scripts/setup-juce.mjs')])
+if (!existsSync(join(BUILD_DIR, 'CMakeCache.txt'))) run('cmake', configureArgs({ id: buildId() }))
 run('cmake', ['--build', BUILD_DIR, '--config', 'Release', '--target', 'StemistaTests', '-j', String(cpus().length)])
 
-const bin = join(BUILD_DIR, 'tests/StemistaTests')
 try {
-  run(bin, process.argv.slice(2))
+  run(tool('tests', 'StemistaTests'), process.argv.slice(2))
 } catch (e) {
   process.exit(e.status ?? 1)
 }

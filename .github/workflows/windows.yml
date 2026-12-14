@@ -1,0 +1,222 @@
+name: Windows
+
+# Windows can only be built and tested on Windows: every Windows claim in this repository is proven here. The
+# engine runs its tests on the CPU build of torch, the plug-in builds with MSVC and passes its C++ tests, the
+# host check and pluginval, and the installer job installs the result silently on a clean runner, starts the
+# engine from what it installed, runs the real chain on a synthesized song and uninstalls it. release.yml calls
+# this workflow on a version tag, then attests the installer it uploads.
+on:
+  push:
+    branches: [main, 'win/**']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        description: Set by release.yml for a version tag, whose build no later run may cancel.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# In a called workflow github.event_name is the caller's (push), so the caller says it is a release with an input.
+concurrency:
+  group: windows-${{ github.ref }}${{ inputs.release && '-release' || '' }}
+  cancel-in-progress: ${{ !inputs.release }}
+
+jobs:
+  engine:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          working-directory: engine
+          enable-cache: true
+          cache-dependency-glob: '**/uv.lock'
+      - name: The CUDA build resolves too
+        run: uv sync --directory engine --frozen --extra cuda --dry-run
+      - run: uv sync --directory engine --frozen --extra cpu
+      - name: No Essentia on Windows; the key comes from its numpy port
+        run: uv run --directory engine --frozen --extra cpu python -c "from stemista_engine import key; assert not key.essentia_available()"
+      # LLVM's clang++ against the MSVC libraries, with the static C runtime; the tests render with it.
+      - name: stemista-render.exe
+        run: |
+          uv run --directory engine --frozen --extra cpu python -c "from stemista_engine import tool; print(' '.join(tool._command(tool.binary())))"
+          uv run --directory engine --frozen --extra cpu python -m stemista_engine.tool build
+      - run: uv run --directory engine --frozen --extra cpu pytest
+      - uses: actions/upload-artifact@v7
+        with:
+          name: stemista-render-windows
+          path: engine/tools/render/build/stemista-render.exe
+          retention-days: 14
+
+  plugin:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      # The WebView2 SDK headers and WebView2Loader.dll; JUCE's FindWebView2 looks in the user's NuGet folder.
+      - name: WebView2 SDK
+        shell: powershell
+        run: |
+          Register-PackageSource -ProviderName NuGet -Name nugetRepository -Location https://www.nuget.org/api/v2 -Force -ErrorAction SilentlyContinue
+          Install-Package Microsoft.Web.WebView2 -Scope CurrentUser -RequiredVersion 1.0.3485.44 -Source nugetRepository -Force
+      - run: npm --prefix ui ci
+      - run: npm run plugin:setup
+      - name: C++ tests
+        run: npm run plugin:test
+      # The drag from the page's grip into another window, with the editor on screen and the real
+      # mouse (SendInput): here only, never on a desktop someone is using (tests/DragWindowsTests.cpp).
+      - name: Drag on screen
+        env:
+          STEMISTA_GUI_TESTS: '1'
+        run: plugin/build/tests/Release/StemistaTests.exe "drag (Windows GUI)"
+      - name: VST3 and Standalone with the interface
+        run: npm run plugin:full
+      # What the installer packages: the VST3 bundle with WebView2Loader.dll beside its DLL and the
+      # webapp in its Resources, the Standalone's exe with WebView2Loader.dll and webapp/ beside it.
+      - name: Artefact layout
+        run: |
+          base=plugin/build/Stemista_artefacts/Release
+          find "$base/VST3" "$base/Standalone" -maxdepth 4 -not -path '*/webapp/*' | sort
+          for f in VST3/Stemista.vst3/Contents/x86_64-win/Stemista.vst3 VST3/Stemista.vst3/Contents/x86_64-win/WebView2Loader.dll \
+                   VST3/Stemista.vst3/Contents/Resources/webapp/index.html Standalone/Stemista.exe Standalone/WebView2Loader.dll \
+                   Standalone/webapp/index.html; do
+            test -f "$base/$f" || { echo "missing $base/$f"; exit 1; }
+          done
+      - name: Host check
+        run: npm run host:check
+      # pluginval loads the VST3 as a host does: instances, processing with parameter changes from other threads,
+      # state round trips, the editor opened and closed.
+      - name: pluginval
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip" -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval -Force
+          # pluginval.exe is a GUI program: `&` would return at once. Start-Process -Wait waits for it.
+          New-Item -ItemType Directory -Force -Path pluginval-logs | Out-Null
+          $pvArgs = @("--strictness-level", "5", "--validate-in-process", "--timeout-ms", "120000", "--output-dir", "pluginval-logs", "plugin\build\Stemista_artefacts\Release\VST3\Stemista.vst3")
+          $p = Start-Process -FilePath "pluginval\pluginval.exe" -ArgumentList $pvArgs -Wait -PassThru -NoNewWindow -RedirectStandardOutput pluginval-logs\stdout.txt
+          Get-Content pluginval-logs\stdout.txt
+          if (-not (Select-String -Path pluginval-logs\stdout.txt -Pattern "Starting tests in: pluginval / Plugin state" -Quiet)) { Write-Error "pluginval stopped before its state tests"; exit 1 }
+          if ($p.ExitCode -ne 0) { exit $p.ExitCode }
+      # pluginval's editors ran the page in WebView2, loaded through the WebView2Loader.dll beside the
+      # VST3 with its profile in AppData\Local\Stemista\WebView2, not in Internet Explorer's fallback.
+      - name: WebView2 ran the editor
+        shell: pwsh
+        run: |
+          $data = "$env:USERPROFILE\AppData\Local\Stemista\WebView2"
+          Get-ChildItem $data -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }
+          $log = "$env:USERPROFILE\AppData\Local\Stemista\Logs\stemista.log"
+          if (Test-Path $log) { Select-String -Path $log -Pattern "editor:|engine:" | Select-Object -Last 12 | ForEach-Object { $_.Line } }
+          if (-not (Test-Path "$data\EBWebView")) { Write-Error "WebView2 never started: no $data\EBWebView"; exit 1 }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Stemista-Windows-plugin
+          path: |
+            plugin/build/Stemista_artefacts/Release/VST3
+            plugin/build/Stemista_artefacts/Release/Standalone
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: pluginval-logs
+          path: pluginval-logs/
+          retention-days: 14
+
+  # The installer's PowerShell scripts against fake payloads, homes and programs: no build needed, so this answers
+  # first.
+  installer-scripts:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Installer script tests (Windows PowerShell 5.1)
+        shell: powershell
+        run: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File plugin\installer\win\tests\test-scripts.ps1
+
+  # The installer from the plug-in job's VST3 and Standalone and the engine job's stemista-render.exe, installed
+  # silently on the clean runner (plugin/installer/win/tests/install-check.ps1). First with PowerShell scripts turned
+  # off by policy, where engine.json must say so; then normally: the files, the engine set up from PyPI and started
+  # from engine.json as the plug-in starts it, /health, the same for a second home with non-ASCII letters, the
+  # bridge in the User Library, the real chain on a synthesized song (engine/scripts/smoke.py, models cached), and a
+  # silent uninstall with both engines running. Then what the engine downloads, for README.md.
+  installer:
+    needs: [installer-scripts, engine, plugin]
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@v8
+        with:
+          name: Stemista-Windows-plugin
+          path: plugin/build/Stemista_artefacts/Release
+      # The stemista-render.exe the engine job built and ran its tests against.
+      - uses: actions/download-artifact@v8
+        with:
+          name: stemista-render-windows
+          path: engine/tools/render/build
+      - name: Inno Setup 6
+        shell: powershell
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Build the installer
+        run: node plugin/installer/win/build-installer.mjs --prebuilt --no-tests
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Stemista-Windows-installer
+          path: dist/Stemista-*-Windows.exe
+          if-no-files-found: error
+          retention-days: 14
+      # HT-Demucs (FAST, 4 stems) and Beat This!, by the file names engine/src/stemista_engine/providers/real.py lists.
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/stemista-models
+          key: stemista-models-955717e8-8726e21a.th-htdemucs.yaml-beat_this-final0.ckpt
+      - name: Install, start the engine, run the real chain, uninstall
+        shell: powershell
+        run: |
+          $exe = (Get-Item dist\Stemista-*-Windows.exe).FullName
+          powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File plugin\installer\win\tests\install-check.ps1 `
+            -Installer $exe -Logs "$env:RUNNER_TEMP\install-logs" -BlockedScripts -Smoke -Models "$env:RUNNER_TEMP\stemista-models"
+          exit $LASTEXITCODE
+      - name: What the engine downloads (README.md)
+        shell: powershell
+        run: |
+          $python = "$env:USERPROFILE\AppData\Local\Stemista\engine-venv\Scripts\python.exe"
+          $stage = "plugin\build\installer-win\stage\engine"
+          & $python plugin\installer\win\download-size.py --uv "$stage\bin\uv.exe" --project $stage --python-dir "$env:USERPROFILE\AppData\Local\Stemista\python" cpu cuda
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: installer-logs
+          path: ${{ runner.temp }}/install-logs/
+          retention-days: 14

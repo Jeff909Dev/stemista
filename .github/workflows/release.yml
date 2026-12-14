@@ -5,8 +5,10 @@ on:
 
 permissions: {}
 
-# The published package is built, signed and notarized by the maintainer from the tagged commit. This job
-# proves that the tag builds and passes every installer check on a clean machine.
+# The published macOS package is built, signed and notarized by the maintainer from the tagged commit; the build job
+# proves that the tag builds and passes every installer check on a clean Mac. The Windows installer is built here, by
+# windows.yml (which also installs it on a clean runner, runs the real chain and uninstalls it), and attested, so the
+# maintainer downloads the attested file for the release.
 jobs:
   build:
     runs-on: macos-15
@@ -37,3 +39,37 @@ jobs:
       - run: npm --prefix ui ci
       - name: Build and check the universal installer
         run: npm run installer
+
+  windows:
+    uses: ./.github/workflows/windows.yml
+    with:
+      release: true
+    permissions:
+      contents: read
+
+  windows-attest:
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Stemista-Windows-installer
+          path: dist
+      - name: The installer is this tag's
+        run: |
+          ls -l dist
+          test -f "dist/Stemista-${GITHUB_REF_NAME#v}-Windows.exe" || { echo "::error::no Stemista-${GITHUB_REF_NAME#v}-Windows.exe"; exit 1; }
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/Stemista-*-Windows.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Stemista-${{ github.ref_name }}-Windows
+          path: dist/Stemista-*-Windows.exe
+          if-no-files-found: error
+          retention-days: 30

@@ -98,7 +98,7 @@ fi
 if ! as_user /usr/bin/env UV_PROJECT_ENVIRONMENT="$venv" UV_PYTHON_INSTALL_DIR="$support/python" UV_CACHE_DIR="$cache" \
   UV_PYTHON_PREFERENCE=only-managed UV_NO_CONFIG=1 UV_NO_PROGRESS=1 \
   "$uv" sync --project "$engine" --frozen --no-dev --python 3.12 >>"$logfile" 2>&1; then
-  not_set_up "Stemista's engine is not installed: the installer could not download its Python packages (about 460 MB). Connect this Mac to the internet and run the Stemista installer again. Details: ~/Library/Logs/Stemista/install.log"
+  not_set_up "Stemista's engine is not installed: the installer could not download its Python packages (about 420 MB). Connect this Mac to the internet and run the Stemista installer again. Details: ~/Library/Logs/Stemista/install.log"
 fi
 python="$venv/bin/python"
 

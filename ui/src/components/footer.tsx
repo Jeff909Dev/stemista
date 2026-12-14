@@ -10,6 +10,7 @@ import type { State } from "../state/model";
 import { useApp, useAppState } from "../state/use-app";
 import { Button, DISABLED_STYLE, Label, Segmented, Toggle } from "./controls/controls";
 import { Export, Grip } from "./icons";
+import { fileManager } from "../lib/platform";
 
 const SEG = { height: 28 as const, fontSize: 11 as const, padX: 10, tracking: "0.06em" };
 /** Both zones share these rows, so the left's two rows line up with SEND and with the two ways out. */
@@ -182,7 +183,7 @@ function DragTile({ s }: { s: State }) {
   );
 }
 
-/** The WAVs in Finder: the loop's clips with SEND LOOP once they are cut, else the render's. */
+/** The WAVs in Finder (File Explorer on Windows): the loop's clips with SEND LOOP once they are cut, else the render's. */
 function RevealButton({ s }: { s: State }) {
   const { actions } = useApp();
   const render = currentRender(s);
@@ -191,8 +192,8 @@ function RevealButton({ s }: { s: State }) {
   const file = clip ?? render?.files[0]?.file;
   return (
     <Button
-      ariaLabel="Show the WAVs in Finder"
-      title={!file ? "The stems' WAVs show here once rendered" : clip ? "Show the loop's WAVs in Finder" : "Show the rendered WAV stems in Finder"}
+      ariaLabel={`Show the WAVs in ${fileManager()}`}
+      title={!file ? "The stems' WAVs show here once rendered" : clip ? `Show the loop's WAVs in ${fileManager()}` : `Show the rendered WAV stems in ${fileManager()}`}
       disabled={!file}
       onClick={() => file && actions.reveal(folderOf(file))}
       className="h-10 w-10"

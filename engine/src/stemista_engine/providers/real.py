@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -16,7 +17,8 @@ from .. import audio
 from ..errors import Canceled, EngineError
 from ..links import Link
 from ..models import ModelsHealth
-from ..paths import default_paths
+from ..paths import default_paths, log_hint
+from ..procs import no_window, runnable
 from ..worker import DEMUCS, ROFORMER
 from .base import Control, Downloaded, Tracked
 
@@ -29,6 +31,26 @@ MODEL_FILES = {
     ROFORMER: [ROFORMER, ROFORMER.replace(".ckpt", ".yaml")],
 }
 BEAT_CHECKPOINT = "beat_this-final0.ckpt"
+# What torch and the NVIDIA libraries say when the GPU itself fails (out of memory on a small card, a card the CUDA
+# build has no kernels for, a cuBLAS or cuDNN error, a driver too old): a step that ran on CUDA and failed so runs
+# again on the CPU, slower, so the song still arrives. Words, not paths: a traceback through torch\cuda\ or
+# site-packages\nvidia\ under any other error does not count.
+GPU_FAILURE = re.compile(r"cuda out of memory|cuda error|cublas_status|cudnn error|cudnn_status|cufft_|"
+                         r"no kernel image|nvidia driver|cuda driver|driver version is insufficient", re.IGNORECASE)
+
+
+def gpu_failure(device: str | None, text: str) -> bool:
+    """A worker's failure is the GPU's: it ran on CUDA and its error says the GPU failed."""
+    return device == "cuda" and bool(GPU_FAILURE.search(text))
+
+
+class WorkerFailed(EngineError):
+    """A worker step that failed: `device`, where it said it ran (None before torch loaded), and `said`, its own
+    error line, else the tail of its stderr."""
+
+    def __init__(self, message: str, fix: str, device: str | None, said: str):
+        super().__init__(message, fix, 500)
+        self.device, self.said = device, said
 
 
 def _yt_error(message: str) -> EngineError:
@@ -55,23 +77,23 @@ def _yt_error(message: str) -> EngineError:
 
 
 def _bundled_deno() -> str | None:
-    """The deno that yt-dlp's `deno` extra installed with the engine, for the Mac of the installer."""
+    """The deno that yt-dlp's `deno` extra installed with the engine, for a Mac without Homebrew and for Windows."""
     try:
         from deno import find_deno_bin
 
         path = find_deno_bin()
-        return path if path and os.access(path, os.X_OK) else None
+        return path if path and runnable(path) else None
     except Exception:  # not installed, or its binary is missing
         return None
 
 
 def _js_runtimes() -> dict:
-    """yt-dlp solves YouTube's challenges with a JavaScript runtime: deno or node, wherever Homebrew put them, else
-    the engine's own deno (_bundled_deno)."""
+    """yt-dlp solves YouTube's challenges with a JavaScript runtime: deno or node, on PATH or (on the Mac) wherever
+    Homebrew put them, else the engine's own deno (_bundled_deno)."""
     runtimes = {}
+    brew = [] if sys.platform == "win32" else audio.HOMEBREW
     for name in ("deno", "node"):
-        path = shutil.which(name) or next((p for p in (f"/opt/homebrew/bin/{name}", f"/usr/local/bin/{name}")
-                                          if os.access(p, os.X_OK)), None)
+        path = shutil.which(name) or next((p for p in (f"{folder}/{name}" for folder in brew) if runnable(p)), None)
         if not path and name == "deno":
             path = _bundled_deno()
         if path:
@@ -80,11 +102,15 @@ def _js_runtimes() -> dict:
 
 
 def worker_env(support: Path | None = None) -> dict:
-    """The separation worker's environment: the engine's, with ffmpeg findable by name (audio.tool_path)."""
+    """The separation worker's environment: the engine's, with ffmpeg findable by name (audio.tool_path). On Windows
+    in UTF-8 mode, so its output and the files its libraries write do not depend on the PC's code page."""
     from ..paths import default_paths
 
     support = default_paths().support if support is None else support
-    return {**os.environ, "PATH": audio.tool_path(support), "PYTHONUNBUFFERED": "1", "PYTORCH_ENABLE_MPS_FALLBACK": "1"}
+    env = {**os.environ, "PATH": audio.tool_path(support), "PYTHONUNBUFFERED": "1", "PYTORCH_ENABLE_MPS_FALLBACK": "1"}
+    if sys.platform == "win32":
+        env["PYTHONUTF8"] = "1"
+    return env
 
 
 class RealProvider:
@@ -161,11 +187,22 @@ class RealProvider:
 
     # -- the worker ----------------------------------------------------------------------------------------------
 
-    def _worker(self, command: str, args: dict, ctl: Control, timeout: float = 3600) -> dict:
+    def _worker_or_cpu(self, command: str, args: dict, ctl: Control) -> dict:
+        """The worker's result; when it failed on the GPU (gpu_failure), the worker's again with CUDA hidden."""
+        try:
+            return self._worker(command, args, ctl)
+        except WorkerFailed as e:
+            if ctl.canceled or not gpu_failure(e.device, e.said):
+                raise
+            log.warning("%s failed on the GPU, running it on the CPU: %s", command, e.message)
+            return self._worker(command, args, ctl, extra_env={"CUDA_VISIBLE_DEVICES": ""})
+
+    def _worker(self, command: str, args: dict, ctl: Control, timeout: float = 3600,
+                extra_env: dict | None = None) -> dict:
         cmd = [sys.executable, "-m", "stemista_engine.worker", command, json.dumps(args)]
-        env = worker_env()
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
-                                stdin=subprocess.DEVNULL)
+        env = {**worker_env(), **(extra_env or {})}
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                                errors="replace", env=env, stdin=subprocess.DEVNULL, **no_window())
         stderr: list[str] = []
         drain = threading.Thread(target=lambda: stderr.extend(proc.stderr), daemon=True)
         drain.start()
@@ -178,7 +215,7 @@ class RealProvider:
                     return
 
         threading.Thread(target=killer, daemon=True).start()
-        result, error = None, None
+        result, error, ran_on = None, None, None
         try:
             for line in proc.stdout:
                 try:
@@ -195,6 +232,8 @@ class RealProvider:
                         raise
                 elif "detail" in message:
                     ctl.detail(message["detail"])
+                elif "device" in message:
+                    ran_on = message["device"]
                 elif "result" in message:
                     result = message["result"]
                 elif "error" in message:
@@ -210,18 +249,19 @@ class RealProvider:
         if result is None:
             tail = "".join(stderr[-20:]).strip()
             log.warning("worker %s failed: %s\n%s", command, error, tail)
-            raise EngineError(f"The {command} step failed: {error or tail[-300:] or proc.returncode}",
-                              "Retry the job; see ~/Library/Logs/Stemista/engine.log.", 500)
+            raise WorkerFailed(f"The {command} step failed: {error or tail[-300:] or proc.returncode}",
+                               f"Retry the job; see {log_hint()}.", ran_on, error or tail)
         return result
 
     def separate(self, source: Path, work: Path, out: Path, layout: int, quality: str, ctl: Control) -> dict[str, Path]:
-        result = self._worker("separate", {"source": str(source), "out": str(out), "layout": layout,
-                                           "quality": quality, "models": str(self.models_dir / "separator")}, ctl)
+        result = self._worker_or_cpu("separate", {"source": str(source), "out": str(out), "layout": layout,
+                                                  "quality": quality, "models": str(self.models_dir / "separator")},
+                                     ctl)
         return {stem: Path(path) for stem, path in result["stems"].items()}
 
     def beats(self, source: Path, work: Path, ctl: Control) -> Tracked:
-        result = self._worker("beats", {"source": str(source), "checkpoint": str(self.models_dir / BEAT_CHECKPOINT)},
-                              ctl)
+        result = self._worker_or_cpu("beats", {"source": str(source),
+                                               "checkpoint": str(self.models_dir / BEAT_CHECKPOINT)}, ctl)
         return Tracked(beats=result["beats"], downbeats=result["downbeats"], exact=False)
 
     # -- health --------------------------------------------------------------------------------------------------

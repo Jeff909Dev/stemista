@@ -9,7 +9,7 @@
     (WebFrame.cpp: an inactive page passes them to its scrollbars only), so the page gets no
     pointerover and no :hover. In Live the plugin window often is not key: the user works in Live,
     then points at the plugin. AppKit still reports those moves to a tracking area that is active always
-    (MacSupport.h WebHoverWatch), and the editor passes them on for the page's tooltips.
+    (PlatformSupport.h WebHoverWatch), and the editor passes them on for the page's tooltips.
 
     It runs on the message thread, which in a plugin is the host's, so it stays cheap. A move only
     replaces `latest`. At each tick of the editor's 30 Hz timer, tick() sends where the mouse is, and

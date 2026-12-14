@@ -33,6 +33,7 @@ from .errors import EngineError, bad_request, not_found
 from .files import read_json, write_json
 from .grid import BEATS_PER_BAR, Grid
 from .models import STEM_IDS, GridCheck, Render, RenderRequest, StemFile
+from .procs import no_window, runnable
 from .tool import tool_path
 
 log = logging.getLogger("stemista.render")
@@ -96,12 +97,13 @@ def warp_markers(grid: Grid, pad_s: float) -> list[tuple[float, float]]:
 
 def run_tool(map_file: Path, src: Path, dest: Path, semitones: int, formant: bool, timeout: float = 900) -> None:
     tool = tool_path()
-    if not os.access(tool, os.X_OK):
+    if not runnable(tool):
         raise EngineError("The render tool is not built", TOOL_FIX, 503)
     cmd = [str(tool), str(map_file), str(src), str(dest), "--semitones", str(semitones),
            "--formant", "on" if formant else "off"]
     try:
-        done = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=timeout, stdin=subprocess.DEVNULL, **no_window())
     except subprocess.TimeoutExpired:
         raise EngineError(f"Rendering {src.name} took more than {timeout:.0f} s", None, 500) from None
     if done.returncode != 0:

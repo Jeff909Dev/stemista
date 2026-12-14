@@ -1,7 +1,17 @@
 #include "PluginEditor.h"
 
 #include "../bridge/Contract.h"
-#include "MacSupport.h"
+#include "PlatformSupport.h"
+
+#if JUCE_WINDOWS
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #ifndef WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN
+ #endif
+ #include <windows.h>
+#endif
 
 namespace
 {
@@ -23,10 +33,37 @@ namespace
         return "text/plain";
     }
 
-    /** Contents/Resources/webapp of the bundle this binary lives in (.vst3, .component or .app). */
+    /** This binary's own file: the plugin's DLL inside the host's process, the Standalone's exe, the
+        test binary. On Windows resolved from an address inside this binary, never from the host's
+        executable (the family's lesson in FL Studio): WebView2Loader.dll and the webapp are found
+        next to it. */
+    juce::File thisModule()
+    {
+       #if JUCE_WINDOWS
+        static int anchor = 0;
+        HMODULE module = nullptr;
+        if (GetModuleHandleExW (GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                reinterpret_cast<LPCWSTR> (&anchor), &module) != 0 && module != nullptr)
+        {
+            std::vector<wchar_t> path (32768);
+            const auto length = GetModuleFileNameW (module, path.data(), (DWORD) path.size());
+            if (length != 0 && length < path.size())
+                return juce::File (juce::String (path.data(), (size_t) length));
+        }
+       #endif
+        return juce::File::getSpecialLocation (juce::File::currentApplicationFile);
+    }
+
+    /** The webapp build-plugin.mjs copied next to this binary: Contents/Resources/webapp of the bundle
+        it lives in (.vst3, .component or .app; on Windows Stemista.vst3/Contents/x86_64-win/Stemista.vst3
+        is inside the bundle too), or, for the Windows Standalone, the webapp folder beside its exe. */
     juce::File findWebRoot()
     {
-        auto f = juce::File::getSpecialLocation (juce::File::currentApplicationFile);
+        auto f = thisModule();
+       #if JUCE_WINDOWS
+        if (auto beside = f.getSiblingFile ("webapp"); beside.isDirectory())
+            return beside;
+       #endif
         for (int i = 0; i < 6 && f != f.getParentDirectory(); ++i, f = f.getParentDirectory())
             if (auto root = f.getChildFile ("Contents/Resources/webapp"); root.isDirectory())
                 return root;
@@ -41,18 +78,39 @@ StemistaEditor::StemistaEditor (StemistaProcessor& p)
     setSize (kWebWidth, kWebHeight + DragStrip::kHeight);
 
     if (! webRoot.isDirectory())
-        owner.log ("editor: webapp not found next to " + juce::File::getSpecialLocation (juce::File::currentApplicationFile).getFullPathName());
+        owner.log ("editor: webapp not found next to " + thisModule().getFullPathName());
 
     juce::Component::SafePointer<StemistaEditor> safe (this);
     const auto root = webRoot;
+   #if JUCE_MAC
+    // The verification hook hides its window, which only macOS can do here: elsewhere it never runs.
     const bool standalone = p.wrapperType == juce::AudioProcessor::wrapperType_Standalone;
     if (const auto steps = juce::SystemStats::getEnvironmentVariable ("STEMISTA_STEPS", {}); standalone && steps.isNotEmpty())
     {
         stepsFile = juce::File (steps);
         keepTestAppInBackground();
     }
+   #endif
 
+   #if JUCE_WINDOWS
+    // WebView2 keeps its profile here; made up front, so creating its environment never fails on a
+    // folder that is not there.
+    const auto webViewData = st::paths::support (st::paths::home()).getChildFile ("WebView2");
+    webViewData.createDirectory();
+   #endif
     auto options = juce::WebBrowserComponent::Options {}
+       #if JUCE_WINDOWS
+        // Loaded at run time through the WebView2Loader.dll beside this binary: the statically linked
+        // loader cannot find the Edge runtime inside some hosts, and JUCE then falls back to Internet
+        // Explorer, whose page stays blank.
+        .withBackend (juce::WebBrowserComponent::Options::Backend::webview2)
+        .withWinWebView2Options (juce::WebBrowserComponent::Options::WinWebView2 {}
+                                     .withDLLLocation (thisModule().getSiblingFile ("WebView2Loader.dll"))
+                                     .withUserDataFolder (webViewData)
+                                     .withStatusBarDisabled()
+                                     .withBuiltInErrorPageDisabled()
+                                     .withBackgroundColour (juce::Colour (0xff0e0e10)))
+       #endif
         .withKeepPageLoadedWhenBrowserIsHidden()
         .withNativeIntegrationEnabled (true)
         .withInitialisationData ("pluginVersion", JucePlugin_VersionString)

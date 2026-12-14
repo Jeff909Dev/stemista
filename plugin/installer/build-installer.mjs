@@ -70,7 +70,7 @@ console.log(`${NAME} ${id.label} -> ${PKG}`)
 console.log(
   signing
     ? `Signed build: bundles with "${app}", the .pkg with "${installer}", notarized with the profile ${notary}`
-    : `Unsigned build: ${SIGNING.join(', ')} are not set (docs/installer.md, "Firmar y notarizar")`,
+    : `Unsigned build: ${SIGNING.join(', ')} are not set (docs/installer.md, "Signing and notarizing for distribution")`,
 )
 
 step('Tests')

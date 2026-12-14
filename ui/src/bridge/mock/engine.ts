@@ -29,6 +29,8 @@ export type World = {
   sendHangs: boolean;
   /** The next POST /songs/{id}/clips fail with this. */
   clipFailure: SendFailure | null;
+  /** The next POST /songs/{id}/clips answer only once this settles (the tests hold CUTTING…). */
+  clipHold: Promise<void> | null;
 };
 
 /** The host's transport as the bridge would read it from Live. */
@@ -213,6 +215,7 @@ export function createMockEngine(world: World, host: () => HostReading, options:
     if (startBeat < render.firstBeat || endBeat > render.firstBeat + render.beats) return err(400, `Beats ${startBeat} to ${endBeat} are outside the render.`);
     if (!Array.isArray(stems) || !stems.length || stems.some((st) => !render.files.some((f) => f.stem === st))) return err(400, "stems must name stems of the render.");
     await sleep(CLIP_MS * Math.min(1, options.latency / 60));
+    if (world.clipHold) await world.clipHold;
     if (world.clipFailure) return err(world.clipFailure.status, world.clipFailure.error, world.clipFailure.fix);
     const folder = `${s.folder}/clips/${render.id}-${startBeat}-${endBeat}`;
     const set: ClipSet = { renderId: render.id, startBeat, endBeat, beats: endBeat - startBeat, bpm: render.bpm, files: (stems as StemId[]).map((stem) => ({ stem, file: `${folder}/${stem}.wav` })) };

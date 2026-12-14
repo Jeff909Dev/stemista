@@ -1,6 +1,6 @@
 [project]
 name = "stemista-engine"
-version = "0.1.0"
+version = "0.2.0"
 description = "Stemista's local engine: jobs, download, separation, analysis, render and the Live bridge client, on 127.0.0.1:9882"
 license = "AGPL-3.0-only"
 requires-python = ">=3.11,<3.13"
@@ -8,7 +8,7 @@ dependencies = [
     "audio-separator[cpu]>=0.49",
     "audioread>=3.0",
     "beat-this>=1.1",
-    "essentia==2.1b6.dev1389",
+    "essentia==2.1b6.dev1389; sys_platform != 'win32'",  # no Windows wheel: key.py ports its chain to numpy
     "fastapi>=0.115",
     "httpx>=0.28",
     "imageio-ffmpeg>=0.8.2",
@@ -22,6 +22,12 @@ dependencies = [
     "uvicorn>=0.32",
     "yt-dlp[default,deno]>=2026.12.6",
 ]
+
+# torch from PyPI (no extra, or `cpu`: Apple Silicon's MPS build on the Mac, the CPU build on Windows), or on Windows
+# with an NVIDIA GPU the CUDA 12.6 build (`cuda`, which the installer picks when nvidia-smi lists a GPU).
+[project.optional-dependencies]
+cpu = ["torch>=2.4", "torchaudio>=2.4"]
+cuda = ["torch>=2.4", "torchaudio>=2.4"]
 
 [project.scripts]
 stemista-engine = "stemista_engine.server:main"
@@ -40,6 +46,16 @@ packages = ["src/stemista_engine"]
 [tool.uv]
 default-groups = ["dev"]
 python-preference = "managed"
+conflicts = [[{ extra = "cpu" }, { extra = "cuda" }]]
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu126", extra = "cuda", marker = "sys_platform == 'win32'" }]
+torchaudio = [{ index = "pytorch-cu126", extra = "cuda", marker = "sys_platform == 'win32'" }]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

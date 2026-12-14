@@ -52,7 +52,7 @@ private:
     DragStrip strip;
 
     // STEMISTA_STEPS=<steps.js> (Standalone verification hook): the window never shows
-    // (MacSupport.h hideTestWindow), and once the UI is ready the file runs in the page and drives it
+    // (PlatformSupport.h hideTestWindow), and once the UI is ready the file runs in the page and drives it
     // through the native function st_test, which exists only then. Its pictures and report land next
     // to the file (ui/scripts/e2e-plugin.mjs).
     juce::File stepsFile;

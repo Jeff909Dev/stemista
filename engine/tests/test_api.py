@@ -129,6 +129,14 @@ def test_settings(api):
     assert invalid.status_code == 400 and "layout" in invalid.json()["error"]
 
 
+def test_settings_take_the_windows_spelling_of_the_home_folder(api):
+    """The Windows UI shows and sends STEMS FOLDER as ~\\Music\\Stemista."""
+    r = api.client.put("/settings", json={"layout": 4, "quality": "fast", "stemsFolder": "~\\Music\\Stems Win"})
+    assert r.status_code == 200 and r.json()["stemsFolder"] == "~\\Music\\Stems Win"
+    assert (api.paths.home / "Music" / "Stems Win").is_dir()
+    assert api.paths.expand("~\\Music\\Stems Win") == api.paths.home / "Music" / "Stems Win"
+
+
 # -- jobs --------------------------------------------------------------------------------------------------------
 
 def test_jobs_parse_dedupe_run_and_become_songs(api):
@@ -230,7 +238,7 @@ def test_restart_requeues_a_running_job_once(tmp_path, bridge, render_tool):
                  "error": "boom", "progress": 0.0}, "seq": 4, "attempts": 0},
     ]}
     paths.support.mkdir(parents=True)
-    paths.jobs.write_text(json.dumps(saved))
+    paths.jobs.write_text(json.dumps(saved), encoding="utf-8")
     running = Running(tmp_path, bridge)
     try:
         running.wait()

@@ -5,27 +5,24 @@
 //
 //   node plugin/scripts/vst3-buses.mjs [path/to/<name>.vst3]
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
-import { PLUGIN, bundles } from './artefacts.mjs'
+import { cpus, tmpdir } from 'node:os'
+import { WIN, buildDir, bundles, tool } from './artefacts.mjs'
 
 const vst3 = process.argv[2] ?? bundles(false, 'Release').vst3
 if (!existsSync(vst3)) {
   console.error(`no VST3 at ${vst3}: run \`node plugin/scripts/build-plugin.mjs\` first`)
   process.exit(1)
 }
-const sdk = join(PLUGIN, 'JUCE/modules/juce_audio_processors_headless/format_types/VST3_SDK')
-const out = join(PLUGIN, 'build/tools')
-mkdirSync(out, { recursive: true })
-const bin = join(out, 'vst3-buses')
-execFileSync('clang++', ['-std=c++17', '-w', '-I', sdk, join(PLUGIN, 'scripts/vst3-buses.cpp'), join(sdk, 'pluginterfaces/base/funknown.cpp'),
-  '-framework', 'CoreFoundation', '-o', bin], { stdio: 'inherit' })
-// The plugin it loads writes its log under ~/Library/Logs: a scratch home takes it, then goes.
+// The CMake target StemistaVst3Buses, in the tree build-plugin.mjs configured.
+execFileSync('cmake', ['--build', buildDir(false), '--config', 'Release', '--target', 'StemistaVst3Buses', '--parallel', String(cpus().length)], { stdio: 'inherit' })
+const bin = tool('tools', 'StemistaVst3Buses')
+// The plugin it loads writes its log in the home folder: a scratch home takes it, then goes.
 const home = mkdtempSync(join(tmpdir(), 'stemista-vst3-buses-'))
 let report
 try {
-  report = execFileSync(bin, [vst3], { encoding: 'utf8', env: { ...process.env, CFFIXED_USER_HOME: home } })
+  report = execFileSync(bin, [vst3], { encoding: 'utf8', env: { ...process.env, CFFIXED_USER_HOME: home, ...(WIN ? { STEMISTA_HOME: home } : {}) } })
 } finally {
   rmSync(home, { recursive: true, force: true })
 }

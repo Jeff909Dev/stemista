@@ -10,6 +10,6 @@ This installer sets up {name} for this Mac:
 • Ableton bridge, in the Remote Scripts folder of your Ableton User Library
 • Engine, in /Library/Application Support/{name}, with its Python environment in your own Library
 
-Keep this Mac connected to the internet while it installs: the engine downloads about 460 MB.
+Keep this Mac connected to the internet while it installs: the engine downloads about 420 MB.
 
 Everything is selected. You can leave out any part in the Installation Type step.

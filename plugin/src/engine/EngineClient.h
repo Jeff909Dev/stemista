@@ -6,6 +6,7 @@
 // process, so a Live set with three instances starts one engine.
 
 #include "Http.h"
+#include "Paths.h"
 
 #include <juce_core/juce_core.h>
 
@@ -20,8 +21,8 @@ namespace st::engine
 
 constexpr int kDefaultPort = 9882;
 
-/** ~/Library/Application Support/Stemista/engine.json: how to start the engine, {python, args, port}, or why
-    the installer could not set it up on this Mac, {error} (plugin/installer/scripts/install-engine.sh). */
+/** engine.json in the support folder (Paths.h): how to start the engine, {python, args, port}, or why the
+    installer could not set it up on this computer, {error} (plugin/installer/scripts/install-engine.sh). */
 struct Config
 {
     juce::File python;
@@ -32,13 +33,42 @@ struct Config
 /** engine.json read, or why it cannot start an engine, as a sentence for the UI. */
 std::variant<Config, std::string> readConfig (const juce::File& file);
 
+/** A process id: a pid_t on macOS, a process id on Windows. */
+using ProcessId = juce::int64;
+
+/** Starts `config`'s engine so it outlives the host, with its output appended to `log` and none of the
+    host's open files, sockets or handles. macOS: /bin/sh starts it in the background, in a session of its
+    own, and exits at once, so launchd adopts it. Windows: CreateProcessW with no console window, out of
+    the host's job when the job allows it. Returns the engine's process id, or why it could not start. */
+std::variant<ProcessId, std::string> spawnDetached (const Config& config, const juce::File& log);
+
+/** The process is still running. */
+bool alive (ProcessId pid);
+
+/** The engine starts with the host's environment except these: Python's own settings, which would
+    point the engine's Python at another Python's library, packages or startup file (PYTHONHOME,
+    PYTHONPATH, PYTHONSTARTUP, VIRTUAL_ENV, __PYVENV_LAUNCHER__, PYTHONEXECUTABLE), and the ones
+    engineVariables sets. Names compare as the OS compares them: regardless of case on Windows. */
+bool engineDropsVariable (const juce::String& name);
+
+/** What the engine's environment adds, as NAME=value: Python's output unbuffered, so the log keeps
+    up; no user site-packages, which could shadow the venv's; the port engine.json names, the one
+    this client then asks. */
+juce::StringArray engineVariables (int port);
+
+/** `argument` as one argument of a Windows command line, quoted so the C runtime (and so Python)
+    reads it back as it is: as it is when it holds no space, tab, newline or quote, else in quotes,
+    with each quote escaped and the backslashes before a quote, and before the closing quote,
+    doubled. */
+juce::String windowsArgument (const juce::String& argument);
+
 class EngineClient
 {
 public:
     struct Options
     {
-        /** engine.json is under Library/Application Support/Stemista of it, the log under Library/Logs/Stemista. */
-        juce::File home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+        /** engine.json is in its support folder, the engine's log in its logs folder (Paths.h). */
+        juce::File home = paths::home();
         /** Where the engine listens when engine.json names no port. */
         int port = kDefaultPort;
         /** GET /health before the first request; a slow answer still counts as an engine there. */

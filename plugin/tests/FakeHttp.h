@@ -44,9 +44,10 @@ public:
     /** The raw reply to send, or nullopt to say nothing until the server goes. */
     using Handler = std::function<std::optional<std::string> (const Request&)>;
 
-    explicit FakeHttp (Handler h) : handler (std::move (h))
+    /** On an ephemeral port, or on `listenPort` (the fake engine's); `port` is -1 when it is taken. */
+    explicit FakeHttp (Handler h, int listenPort = 0) : handler (std::move (h))
     {
-        listener.createListener (0, "127.0.0.1");
+        listener.createListener (listenPort, "127.0.0.1");
         port = listener.getBoundPort();
         acceptor = std::thread ([this] { acceptLoop(); });
     }

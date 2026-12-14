@@ -1,159 +1,160 @@
-# Instalador de macOS
+# Installers
 
-Stemista se instala con un solo `.pkg`: el VST3, el AU, el Standalone, el bridge de Ableton y el motor. En un Mac limpio con Live 12, nadie ejecuta ni copia un script a mano: el instalador monta también el entorno de Python del motor y escribe `engine.json`. El único paso manual es elegir StemistaBridge como Control Surface en Live, y el instalador lo explica en su última pantalla. Esta guía cuenta cómo se genera, qué deja en cada sitio, qué pasa sin internet y lo que falta para distribuirlo en público.
+On macOS, Stemista installs from a single `.pkg`: the VST3, the AU, the Standalone, the Ableton bridge and the engine. On a clean Mac with Live 12 nobody runs or copies a script by hand: the installer also sets up the engine's Python environment and writes `engine.json`. The only manual step is choosing StemistaBridge as a Control Surface in Live, and the installer explains it on its last screen. This guide covers how the package is built, what it leaves where, what happens without internet and what public distribution needs. [The Windows installer](#the-windows-installer) is described at the end.
 
-## Generar el instalador
+## Building the installer
 
-Necesitas las Command Line Tools de Xcode (`pkgbuild`, `productbuild`, `lipo`, `codesign` y `clang++`), Node, Python 3, uv, CMake e internet (la primera vez descarga uv y los paquetes de la UI).
+You need Xcode's Command Line Tools (`pkgbuild`, `productbuild`, `lipo`, `codesign` and `clang++`), Node, Python 3, uv, CMake and internet (the first build downloads uv and the UI's packages).
 
 ```sh
 npm run installer
 ```
 
-El comando sale con un código distinto de 0 en cuanto falla un paso. Hace esto, en orden:
+The command exits with a non-zero code as soon as a step fails. In order, it:
 
-1. Comprueba que la versión de `package.json` coincide con `project(Stemista VERSION …)` de `plugin/CMakeLists.txt`. Para subir de versión, cambia las dos.
-2. Pasa `npm run bridge:test` y `npm run installer:test`.
-3. Compila la UI y el plugin universal (arm64 y x86_64, macOS 11 o posterior) con `build-plugin.mjs --universal --ui`. El build universal va a `plugin/build-universal/` y no toca el de desarrollo de `plugin/build/`.
-4. Comprueba que los tres bundles llevan `ui/dist` y no la página de relleno.
-5. Descarga uv 0.10.10 para arm64 y x86_64 desde su release de GitHub, comprueba el sha256 de cada uno contra el fijado en `plugin/installer/uv.mjs` y los une en un binario universal. Lo guarda en `plugin/build-universal/downloads/`, fuera de git, así que el siguiente build no descarga nada.
-6. Prepara el motor: copia `engine/` sin `.venv`, `e2e/out`, cachés ni el `stemista-render` de desarrollo, compila `stemista-render` universal y pone uv en `bin/` con sus licencias (`plugin/installer/engine.mjs`).
-7. Crea un paquete por componente con `pkgbuild` y los une con `productbuild`.
-8. Expande el `.pkg` y lo revisa con `plugin/installer/verify-pkg.mjs`. Si una comprobación falla, borra el `.pkg`.
+1. Checks that the version in `package.json` matches `project(Stemista VERSION …)` in `plugin/CMakeLists.txt`. To bump the version, change both.
+2. Runs `npm run bridge:test` and `npm run installer:test`.
+3. Builds the UI and the universal plug-in (arm64 and x86_64, macOS 11 or later) with `build-plugin.mjs --universal --ui`. The universal build goes to `plugin/build-universal/` and leaves the development build in `plugin/build/` alone.
+4. Checks that the three bundles carry `ui/dist` and not the placeholder page.
+5. Downloads uv 0.10.10 for arm64 and x86_64 from its GitHub release, checks each one's sha256 against the one pinned in `plugin/installer/uv.mjs`, and joins them into one universal binary. It keeps them in `plugin/build-universal/downloads/`, outside git, so the next build downloads nothing.
+6. Stages the engine: copies `engine/` without `.venv`, `e2e/out`, caches or the development `stemista-render`, builds a universal `stemista-render` and puts uv in `bin/` with its licences (`plugin/installer/engine.mjs`).
+7. Makes one package per component with `pkgbuild` and joins them with `productbuild`.
+8. Expands the `.pkg` and checks it with `plugin/installer/verify-pkg.mjs`. If a check fails, it deletes the `.pkg`.
 
-El resultado es `dist/Stemista-<versión>-macOS.pkg`, de unos 61 MB. Los bundles y los binarios del motor van firmados ad-hoc y el `.pkg` va sin firmar, y el comando lo dice al empezar con una línea `Unsigned build`. Al terminar imprime el paso que queda en Live. Con las variables de [Firmar y notarizar para distribuir](#firmar-y-notarizar-para-distribuir), el comando además firma, notariza y grapa el `.pkg`.
+The result is `dist/Stemista-<version>-macOS.pkg`, about 61 MB. The bundles and the engine's binaries are signed ad hoc and the `.pkg` is unsigned; the command says so at the start with an `Unsigned build` line. At the end it prints the step left in Live. With the variables of [Signing and notarizing for distribution](#signing-and-notarizing-for-distribution), the command also signs, notarizes and staples the `.pkg`.
 
-**Los agentes nunca ejecutan el `.pkg`.** Instala en `/Library`, en el `~/Library` del usuario y en su User Library de Live, así que solo lo abre el usuario, en su Mac, cuando quiere instalar Stemista. Las pruebas del instalador corren sobre homes falsos (`npm run installer:test`).
+**Agents never run the `.pkg`.** It installs into `/Library`, into the user's `~/Library` and into their Live User Library, so only the user opens it, on their Mac, when they want to install Stemista. The installer's tests run on fake homes (`npm run installer:test`).
 
-Para revisar otra vez un `.pkg` ya generado:
+To check a `.pkg` that is already built:
 
 ```sh
 node plugin/installer/verify-pkg.mjs dist/Stemista-0.1.0-macOS.pkg --keep
 ```
 
-`verify-pkg.mjs` comprueba, sin instalar nada:
+Without installing anything, `verify-pkg.mjs` checks:
 
-- Que cada binario tiene las dos arquitecturas y que `codesign --verify --deep --strict` pasa en los tres bundles.
-- Que cada bundle lleva la UI compilada en `webapp/index.html` y el build de este checkout (lo siguiente), y que su `preinstall` borra el bundle anterior por su nombre.
-- Que el bridge va en su payload, sin `__pycache__`, con el `BRIDGE_VERSION` de `plugin/bridge/StemistaBridge/__init__.py`. Ese tiene que ser el `BRIDGE_VERSION` de `shared/contract.ts`, el más viejo con el que funciona el motor, o un parche posterior: "0.1.1" sobre "0.1.0", nunca "0.2.0" ni "0.0.9".
-- Que el payload del motor lleva su código y el `uv.lock` de este checkout, sin entorno, salidas ni cachés, y que su `pyproject.toml` pide `imageio-ffmpeg` y el extra `deno` de yt-dlp.
-- Que `stemista-render` es universal y arranca, y que uv es universal, dice la versión fijada y lleva sus licencias.
-- Que cada script pasa `sh -n` o `bash -n`.
+- That every binary has both architectures and that `codesign --verify --deep --strict` passes on the three bundles.
+- That each bundle carries the built UI in `webapp/index.html` and this checkout's build (below), and that its `preinstall` removes the previous bundle by name.
+- That the bridge is in its payload, without `__pycache__`, with the `BRIDGE_VERSION` of `plugin/bridge/StemistaBridge/__init__.py`. That must be the `BRIDGE_VERSION` in `shared/contract.ts`, the oldest the engine works with, or a later patch: "0.1.1" over "0.1.0", never "0.2.0" or "0.0.9".
+- That the engine payload carries its code and this checkout's `uv.lock`, without an environment, outputs or caches, and that its `pyproject.toml` asks for `imageio-ffmpeg` and yt-dlp's `deno` extra.
+- That `stemista-render` is universal and runs, and that uv is universal, reports the pinned version and carries its licences.
+- That every script passes `sh -n` or `bash -n`.
 
-También ejecuta `installer -pkginfo` e `installer -dominfo`. Con `--keep` deja la copia expandida en `$TMPDIR`. Con `--signed` añade las comprobaciones de un `.pkg` notarizado, que se describen en [El comando](#el-comando).
+It also runs `installer -pkginfo` and `installer -dominfo`. With `--keep` it leaves the expanded copy in `$TMPDIR`. With `--signed` it adds the checks of a notarized `.pkg`, described in [The command](#the-command).
 
-Los `._*` que lista el Bom de cada paquete son el atributo `com.apple.provenance` que macOS pone a los ficheros que se crean en el Mac del build, y que `xattr -c` no puede quitar. Installer los devuelve como atributos, no como ficheros: `pkgutil --expand-full` deja los 81 ficheros del motor (77 de git, uv, `stemista-render` y dos licencias) y ningún `._`.
+The `._*` entries that each package's Bom lists are the `com.apple.provenance` attribute that macOS puts on files created on the build Mac, which `xattr -c` cannot remove. Installer restores them as attributes, not files: `pkgutil --expand-full` leaves the engine's 81 files (77 from git, uv, `stemista-render` and two licences) and no `._` file.
 
-### Qué build es
+### Which build it is
 
-Cada build dice cuál es: la versión, el número de build y el commit corto, `0.1.0 (37) · 518a6ce`. El plugin lo enseña en la cabecera y lo escribe en la primera línea de `~/Library/Logs/Stemista/stemista.log`.
+Every build says which one it is: the version, the build number and the short commit, `0.1.0 (37) · 518a6ce`. The plug-in shows it in its header and writes it on the first line of `~/Library/Logs/Stemista/stemista.log`.
 
-- **El número** es el número de commits hasta el commit compilado (`git rev-list --count`). Solo crece a lo largo de `main`, así que cada build nuevo de `main` es más nuevo para macOS. Es el `CFBundleVersion` de los tres bundles y la cuarta cifra de la versión de cada paquete del `.pkg` (`0.1.0.37`), así que `pkgutil --pkg-info com.stepista.stemista.pkg.app` dice qué build está instalado.
-- **El commit** lleva `-dirty` si el checkout tenía cambios sin commit al compilar. Va en la clave `StemistaCommit` del `Info.plist` de cada bundle y en el código que se lo pasa a la página.
-- **La versión** sigue siendo la de `package.json` y `project(Stemista VERSION …)`. Es también el código de versión del AU, `major << 16 | minor << 8 | patch`, por eso el número de build no entra en ella.
+- **The number** is the number of commits up to the built commit (`git rev-list --count`). It only grows along `main`, so every new build of `main` is newer for macOS. It is the `CFBundleVersion` of the three bundles and the fourth figure of each package's version in the `.pkg` (`0.1.0.37`), so `pkgutil --pkg-info com.stepista.stemista.pkg.app` says which build is installed.
+- **The commit** ends in `-dirty` when the checkout had uncommitted changes at build time. It is in the `StemistaCommit` key of each bundle's `Info.plist` and in the code that hands it to the page.
+- **The version** is still the one in `package.json` and `project(Stemista VERSION …)`. It is also the AU's version code, `major << 16 | minor << 8 | patch`, which is why the build number stays out of it.
 
-`verify-pkg.mjs` comprueba sobre el `.pkg` que los tres bundles dicen el build de este checkout, que cada arquitectura del ejecutable lleva su commit y que el número es el de commits hasta ese commit. Por eso revisa el `.pkg` que este checkout acaba de generar: sobre uno de otro commit falla y dice cuál es.
+On the `.pkg`, `verify-pkg.mjs` checks that the three bundles report this checkout's build, that each architecture of the executable carries its commit and that the number is the count of commits up to that commit. So it checks the `.pkg` this checkout has just built: on one from another commit it fails and says which one.
 
-Las fuentes están en `plugin/installer/`:
+The sources are in `plugin/installer/`:
 
-| Fichero | Qué es |
+| File | What it is |
 |---|---|
-| `build-installer.mjs` | El comando `npm run installer`. Genera `distribution.xml` |
-| `components.mjs` | Los cinco componentes: título, descripción, origen y destino |
-| `engine.mjs` | Prepara el payload del motor y compila `stemista-render` universal |
-| `uv.mjs` | La versión de uv, el sha256 de cada build, la descarga y el binario universal |
-| `verify-pkg.mjs` | Las comprobaciones sobre el `.pkg` terminado |
-| `macho.mjs` | Encuentra los binarios Mach-O, para firmarlos y para revisarlos |
-| `scripts/` | Los `preinstall` y `postinstall` de cada componente y sus ayudantes `.sh` |
-| `resources/` | Los textos de bienvenida, léeme y conclusión, en inglés, con `{name}` por el nombre de `shared/product.json` |
-| `licenses/` | Las licencias de uv (MIT y Apache 2.0), que viajan junto a su binario |
-| `tests/test-scripts.sh` | Los tests de los scripts sobre homes falsos (`npm run installer:test`) |
+| `build-installer.mjs` | The `npm run installer` command. Writes `distribution.xml` |
+| `components.mjs` | The five components: title, description, source and destination |
+| `engine.mjs` | Stages the engine payload and builds the universal `stemista-render` |
+| `uv.mjs` | The uv version, each build's sha256, the download and the universal binary; also the Windows build |
+| `verify-pkg.mjs` | The checks on the finished `.pkg` |
+| `macho.mjs` | Finds the Mach-O binaries, to sign and to check them |
+| `scripts/` | Each component's `preinstall` and `postinstall` and their `.sh` helpers |
+| `resources/` | The welcome, read-me and conclusion texts, in English, with `{name}` for the name in `shared/product.json` |
+| `licenses/` | uv's licences (MIT and Apache 2.0), which travel with its binary |
+| `tests/test-scripts.sh` | The scripts' tests on fake homes (`npm run installer:test`) |
+| `win/` | The Windows installer (below) |
 
-## Qué instala y dónde
+## What it installs and where
 
-El instalador muestra cinco opciones y todas vienen marcadas. Instala para el Mac y pide la contraseña de administrador; el entorno del motor y el bridge en la User Library van para el usuario que tiene la sesión abierta.
+The installer shows five options, all selected. It installs for the whole Mac and asks for the administrator password; the engine's environment and the bridge in the User Library go to the user who is logged in.
 
-| Componente | Destino | Antes de instalar borra |
+| Component | Destination | Removed before installing |
 |---|---|---|
-| VST3 | `/Library/Audio/Plug-Ins/VST3/Stemista.vst3` | La versión anterior y `~/Library/Audio/Plug-Ins/VST3/Stemista.vst3` |
-| AU | `/Library/Audio/Plug-Ins/Components/Stemista.component` | La versión anterior y `~/Library/Audio/Plug-Ins/Components/Stemista.component` |
-| Standalone | `/Applications/Stemista.app` | La versión anterior y `~/Applications/Stemista.app` |
-| Ableton bridge | `/Library/Application Support/Stemista/StemistaBridge/` y una copia en `<User Library>/Remote Scripts/StemistaBridge/` | La versión anterior en `/Library/Application Support` |
-| Motor | `/Library/Application Support/Stemista/engine/`, y su entorno en `~/Library/Application Support/Stemista/engine-venv` | El motor anterior en `/Library/Application Support`. El entorno se queda y se actualiza |
+| VST3 | `/Library/Audio/Plug-Ins/VST3/Stemista.vst3` | The previous version and `~/Library/Audio/Plug-Ins/VST3/Stemista.vst3` |
+| AU | `/Library/Audio/Plug-Ins/Components/Stemista.component` | The previous version and `~/Library/Audio/Plug-Ins/Components/Stemista.component` |
+| Standalone | `/Applications/Stemista.app` | The previous version and `~/Applications/Stemista.app` |
+| Ableton bridge | `/Library/Application Support/Stemista/StemistaBridge/` and a copy in `<User Library>/Remote Scripts/StemistaBridge/` | The previous version in `/Library/Application Support` |
+| Engine | `/Library/Application Support/Stemista/engine/`, and its environment in `~/Library/Application Support/Stemista/engine-venv` | The previous engine in `/Library/Application Support`. The environment stays and is updated |
 
-Installer superpone los ficheros nuevos sobre los viejos sin borrar nada. Un fichero que sobra dentro de un bundle rompe el sello de su firma, como pasó en Stepista (auditoría D5-9), y un módulo que sobra en el motor seguiría cargándose. Por eso cada `preinstall` borra lo anterior. También borra la copia que un desarrollador tenga en su propio `~/Library`, para que el DAW no liste Stemista dos veces.
+Installer lays the new files over the old ones without removing anything. A leftover file inside a bundle breaks its signature's seal, as happened in Stepista (audit D5-9), and a leftover module in the engine would still load. So each `preinstall` removes what was there. It also removes a developer's copy in their own `~/Library`, so the DAW never lists Stemista twice.
 
-Después del AU, el `postinstall` cierra `AudioComponentRegistrar` para que los hosts vean el componente nuevo sin reiniciar. Los tres bundles comparten el identificador `com.stepista.stemista`, y el instalador los marca como no reubicables para que Installer no escriba uno encima de otra copia con el mismo identificador.
+After the AU, its `postinstall` quits `AudioComponentRegistrar` so hosts see the new component without a restart. The three bundles share the identifier `com.stepista.stemista`, and the installer marks them as not relocatable so Installer never writes one over another copy with the same identifier.
 
-### Cómo se monta el motor
+### How the engine is set up
 
-El `postinstall` del motor ejecuta `scripts/install-engine.sh <home> <usuario>` con el usuario de la consola (`stat -f%Su /dev/console`) y su home según `dscl`. Todo lo hace como ese usuario (`sudo -u`), con un entorno limpio y solo `PATH=/usr/bin:/bin:/usr/sbin:/sbin`:
+The engine's `postinstall` runs `scripts/install-engine.sh <home> <user>` with the console user (`stat -f%Su /dev/console`) and their home from `dscl`. It does everything as that user (`sudo -u`), with a clean environment and only `PATH=/usr/bin:/bin:/usr/sbin:/sbin`:
 
-1. Comprueba que el Mac puede con el motor: torch solo publica ruedas para Apple silicon desde macOS 14, y essentia para Apple silicon desde macOS 15. En un Mac Intel o con macOS anterior a 15 no descarga nada y deja el motivo en `engine.json` (lo siguiente).
-2. Con el uv del payload, `uv sync --project "/Library/Application Support/Stemista/engine" --frozen --no-dev --python 3.12` crea el entorno en `~/Library/Application Support/Stemista/engine-venv`, exactamente con el `uv.lock` del build. El Python 3.12 lo gestiona uv y vive en `~/Library/Application Support/Stemista/python`. Las descargas se guardan en `~/Library/Caches/Stemista/uv`. Son unos 460 MB de ruedas, y el entorno ocupa 1,4 GB.
-3. El motor se instala editable: corre desde `/Library/Application Support/Stemista/engine`, donde `tool.py` encuentra `tools/render/build/stemista-render`. El payload es de root y la instalación no escribe en él (lo comprueba el e2e de abajo).
-4. Comprueba que el motor importa (`stemista_engine.server`, `imageio_ffmpeg` y `deno`) y ejecuta `python -m stemista_engine.launch install`, que escribe `~/Library/Application Support/Stemista/engine.json` como en un checkout: el Python del entorno, `-m stemista_engine` y el puerto 9882.
-5. Para un motor que siga corriendo desde ese mismo entorno, para que el plugin arranque el nuevo. Un motor de desarrollo (`uv run` en un checkout) no se toca.
+1. Checks that the Mac can run the engine: torch only publishes wheels for Apple silicon from macOS 14, and essentia for Apple silicon from macOS 15. On an Intel Mac or with macOS older than 15 it downloads nothing and leaves the reason in `engine.json` (below).
+2. With the payload's uv, `uv sync --project "/Library/Application Support/Stemista/engine" --frozen --no-dev --python 3.12` creates the environment in `~/Library/Application Support/Stemista/engine-venv`, exactly from the build's `uv.lock`. Python 3.12 is managed by uv and lives in `~/Library/Application Support/Stemista/python`. Downloads are cached in `~/Library/Caches/Stemista/uv`. That is about 420 MB of wheels, and the environment takes 1.4 GB.
+3. The engine installs editable: it runs from `/Library/Application Support/Stemista/engine`, where `tool.py` finds `tools/render/build/stemista-render`. The payload belongs to root and the setup writes nothing in it (the e2e below checks it).
+4. Checks that the engine imports (`stemista_engine.server`, `imageio_ffmpeg` and `deno`) and runs `python -m stemista_engine.launch install`, which writes `~/Library/Application Support/Stemista/engine.json` as in a checkout: the environment's Python, `-m stemista_engine` and port 9882.
+5. Stops an engine still running from that same environment, so the plug-in starts the new one. A development engine (`uv run` in a checkout) is left alone.
 
-Un Mac nuevo no tiene Homebrew, así que el motor trae lo que antes buscaba ahí: ffmpeg con `imageio-ffmpeg` (un ffmpeg 9.0 compilado con GPL, que el motor ejecuta como programa aparte) y deno con el extra `deno` de yt-dlp, para los retos de JavaScript de YouTube. El motor los usa después del `PATH` y de Homebrew, así que en un Mac de desarrollo nada cambia. Los modelos de separación y de beats se siguen descargando con el primer trabajo.
+A new Mac has no Homebrew, so the engine brings what it used to look for there: ffmpeg through `imageio-ffmpeg` (an ffmpeg 9.0 built with GPL, which the engine runs as a separate program) and deno through yt-dlp's `deno` extra, for YouTube's JavaScript challenges. The engine uses them after the `PATH` and Homebrew, so nothing changes on a development Mac. The separation and beat models are still downloaded by the first job.
 
-El script escribe en `/var/log/install.log` y en `~/Library/Logs/Stemista/install.log`, que también recoge la salida de uv:
+The script logs to `/var/log/install.log` and to `~/Library/Logs/Stemista/install.log`, which also collects uv's output:
 
 ```sh
 grep "Stemista" /var/log/install.log
 cat ~/Library/Logs/Stemista/install.log
 ```
 
-### Sin internet, o en un Mac que no puede
+### Without internet, or on a Mac that can't run it
 
-La instalación termina igual: el `postinstall` del motor siempre sale con 0. Si no se puede montar el motor (uv no descarga en unos segundos sin red, un Mac Intel, macOS anterior a 15), `engine.json` queda con un solo campo, `error`, que dice por qué y qué hacer. Por ejemplo:
+The installation finishes anyway: the engine's `postinstall` always exits 0. When the engine cannot be set up (uv fails within seconds without a network, an Intel Mac, macOS older than 15), `engine.json` is left with a single field, `error`, which says why and what to do. For example:
 
 ```json
-{"error": "Stemista's engine is not installed: the installer could not download its Python packages (about 460 MB). Connect this Mac to the internet and run the Stemista installer again. Details: ~/Library/Logs/Stemista/install.log"}
+{"error": "Stemista's engine is not installed: the installer could not download its Python packages (about 420 MB). Connect this Mac to the internet and run the Stemista installer again. Details: ~/Library/Logs/Stemista/install.log"}
 ```
 
-El plugin lo lee antes de intentar arrancar nada (`readConfig` en `plugin/src/engine/EngineClient.cpp`) y devuelve ese texto en el comando `engine` al momento, sin esperar. La UI pone ENGINE OFF en la cabecera, con el texto en el tooltip. Si falta `engine.json`, o su Python ya no existe, el mensaje pide volver a ejecutar el instalador con el Mac conectado.
+The plug-in reads it before it tries to start anything (`readConfig` in `plugin/src/engine/EngineClient.cpp`) and returns that text for the `engine` command at once, without waiting. The UI shows ENGINE OFF in the header, with the text in the tooltip. If `engine.json` is missing, or its Python no longer exists, the message asks to run the installer again with the Mac online.
 
-Una reinstalación sin red sobre un motor que ya funcionaba no lo rompe: si el `engine.json` de antes apunta a un Python que existe, se queda como estaba.
+A reinstall without a network over an engine that already worked doesn't break it: if the previous `engine.json` points at a Python that exists, it stays as it was.
 
-### Cómo llega el bridge a Live
+### How the bridge reaches Live
 
-El `postinstall` del bridge ejecuta `scripts/install-bridge.sh <home> <usuario>`, igual que el motor. Si no hay nadie con la sesión abierta, no copia nada y la instalación sigue. El script hace esto:
+The bridge's `postinstall` runs `scripts/install-bridge.sh <home> <user>`, like the engine. If nobody is logged in, it copies nothing and the installation goes on. The script:
 
-1. Lee la User Library de cada `~/Library/Preferences/Ableton/Live */Library.cfg`, de los campos `ProjectPath` y `ProjectName` de `UserLibrary/LibraryProject`.
-2. Quita las repetidas. Salta una User Library cuya carpeta `ProjectPath` no existe, como un disco desconectado.
-3. Si no hay ningún `Library.cfg`, usa `~/Music/Ableton/User Library`.
-4. En cada User Library copia el bridge, sin `__pycache__`, a una carpeta temporal dentro de `Remote Scripts/` y la pone en su sitio con un rename. Una copia anterior se borra entera.
-5. Da al usuario la copia y las carpetas que crea, con `chown -R <usuario>:staff`.
+1. Reads the User Library of each `~/Library/Preferences/Ableton/Live */Library.cfg`, from the `ProjectPath` and `ProjectName` fields of `UserLibrary/LibraryProject`.
+2. Drops duplicates. Skips a User Library whose `ProjectPath` folder does not exist, such as an unplugged drive.
+3. With no `Library.cfg` at all, uses `~/Music/Ableton/User Library`.
+4. In each User Library, copies the bridge without `__pycache__` to a temporary folder inside `Remote Scripts/` and moves it into place with a rename. A previous copy is removed whole.
+5. Gives the user the copy and the folders it creates, with `chown -R <user>:staff`.
 
-Ejecutarlo dos veces deja el mismo árbol. Es la carpeta que recomienda la KB de Ableton desde Live 10.1.13, y sigue cargando después de actualizar Live.
+Running it twice leaves the same tree. It is the folder Ableton's KB recommends since Live 10.1.13, and it keeps loading after Live updates.
 
-## Activar el bridge en Live
+## Turning the bridge on in Live
 
-Este paso se hace una sola vez, después de instalar:
+This step is done once, after installing:
 
-1. Cierra Live y vuelve a abrirlo.
-2. Abre **Settings › Link, Tempo & MIDI**.
-3. En un hueco libre de **Control Surface**, elige **StemistaBridge**.
-4. Deja **Input** y **Output** en **None**.
+1. Quit Live and open it again.
+2. Open **Settings › Link, Tempo & MIDI** (on Windows, **Options › Settings**).
+3. In a free **Control Surface** slot, choose **StemistaBridge**.
+4. Leave **Input** and **Output** set to **None**.
 
-El instalador no puede hacerlo por ti. Live guarda esa elección en `Preferences.cfg`, un binario sin formato documentado, y editarlo puede corromper las preferencias. El bridge convive con otros control surfaces, como Push o AbletonMCP, y con otros bridges en los puertos 9878 a 9880: el de Stemista escucha en el 9881.
+The installer can't do it for you. Live keeps that choice in `Preferences.cfg`, a binary file with no documented format, and editing it can corrupt the preferences. The bridge works next to other control surfaces, such as Push or AbletonMCP, and next to other bridges on ports 9878 to 9880: Stemista's listens on 9881.
 
-Si la cabecera del plugin dice que el bridge falta, busca `StemistaBridge` en el `Log.txt` de `~/Library/Preferences/Ableton/Live <versión>/`.
+If the plug-in's header says the bridge is missing, look for `StemistaBridge` in the `Log.txt` in `~/Library/Preferences/Ableton/Live <version>/` (on Windows, `%APPDATA%\Ableton\Live <version>\Preferences\`).
 
-## Desinstalar
+## Uninstalling on macOS
 
-Borra estos elementos:
+Delete these items:
 
 - `/Library/Audio/Plug-Ins/VST3/Stemista.vst3`
 - `/Library/Audio/Plug-Ins/Components/Stemista.component`
 - `/Applications/Stemista.app`
 - `/Library/Application Support/Stemista`
-- `~/Library/Application Support/Stemista` (el entorno del motor, sus ajustes, `engine.json` y los modelos)
-- `~/Library/Caches/Stemista` y `~/Library/Logs/Stemista`
-- `Remote Scripts/StemistaBridge` en tu User Library de Ableton
+- `~/Library/Application Support/Stemista` (the engine's environment, its settings, `engine.json` and the models)
+- `~/Library/Caches/Stemista` and `~/Library/Logs/Stemista`
+- `Remote Scripts/StemistaBridge` in your Ableton User Library
 
-Las canciones y los stems se quedan en `~/Music/Stemista`.
+Songs and stems stay in `~/Music/Stemista`.
 
 ## Tests
 
@@ -161,67 +162,104 @@ Las canciones y los stems se quedan en `~/Music/Stemista`.
 npm run installer:test
 ```
 
-`plugin/installer/tests/test-scripts.sh` prueba los scripts contra homes y volúmenes falsos en `$TMPDIR`, sin tocar el home real, `/Library` ni una User Library de verdad (47 comprobaciones; 52 con el e2e):
+`plugin/installer/tests/test-scripts.sh` tests the scripts against fake homes and volumes in `$TMPDIR`, without touching the real home, `/Library` or a real User Library (47 checks; 52 with the e2e):
 
-- `install-bridge.sh`: dos Lives con User Libraries distintas, una ruta con espacios, un disco desconectado, sin preferencias, una copia vieja con ficheros de más, el `__pycache__` del payload y una segunda ejecución que deja el mismo árbol.
-- `install-engine.sh` con uv falsos: los argumentos y el entorno que recibe uv (y que no recibe nada del de Installer), el `engine.json` que queda, el log, sin internet (el `error`, y que un motor que ya funcionaba se queda), de nuevo con internet, un Mac Intel y macOS 13 y 14 (uv no se ejecuta), sin payload, y que para un motor de su entorno sin tocar otro proceso con el mismo nombre.
-- `remove-previous.sh`: borra las dos copias, deja las vecinas y no falla si no hay nada.
+- `install-bridge.sh`: two Lives with different User Libraries, a path with spaces, an unplugged drive, no preferences, an old copy with extra files, the payload's `__pycache__`, and a second run that leaves the same tree.
+- `install-engine.sh` with fake uv binaries: the arguments and environment uv gets (and that it gets nothing of Installer's), the `engine.json` left behind, the log, no internet (the `error`, and that an engine that already worked stays), online again, an Intel Mac and macOS 13 and 14 (uv never runs), no payload, and that it stops an engine of its environment without touching another process with the same name.
+- `remove-previous.sh`: removes both copies, leaves the neighbours, and doesn't fail when there is nothing.
 
-Con `STEMISTA_ENGINE_E2E=1` añade una ejecución con el uv de verdad sobre una copia del motor de solo lectura: monta el entorno en un home falso (reutiliza la caché de uv del desarrollador, `~/.cache/uv`), comprueba que el motor encuentra su propio ffmpeg, lo arranca en un puerto libre y espera a que `/health` responda, y comprueba que no escribió nada en el payload. Con la caché caliente tarda unos 5 segundos.
+With `STEMISTA_ENGINE_E2E=1` it adds a run with the real uv on a read-only copy of the engine: it sets up the environment in a fake home (reusing the developer's uv cache, `~/.cache/uv`), checks that the engine finds its own ffmpeg, starts it on a free port and waits for `/health` to answer, and checks that nothing was written in the payload. With a warm cache it takes about 5 seconds.
 
-## Firmar y notarizar para distribuir
+## Signing and notarizing for distribution
 
-Sin firma, el `.pkg` sirve en este Mac. En otro Mac, Gatekeeper bloquea un `.pkg` sin firmar descargado de internet. El usuario tiene que permitirlo después del primer intento, en **Ajustes del Sistema › Privacidad y seguridad › Abrir igualmente**. Un `.pkg` firmado con Developer ID, notarizado y con el ticket grapado se instala sin avisos.
+Unsigned, the `.pkg` works on this Mac. On another Mac, Gatekeeper blocks an unsigned `.pkg` downloaded from the internet. The user has to allow it after the first attempt, in **System Settings › Privacy & Security › Open Anyway**. A `.pkg` signed with Developer ID, notarized and with its ticket stapled installs without warnings.
 
-### Lo que haces una vez
+### What you do once
 
-1. Inscríbete en el Apple Developer Program, en developer.apple.com/programs, con tu Apple ID.
-2. Abre **Xcode › Settings › Accounts** y añade tu Apple ID.
-3. Elige tu equipo y pulsa **Manage Certificates**. Con **+**, crea un **Developer ID Application** y después un **Developer ID Installer**.
-4. Comprueba que están y copia sus nombres:
+1. Join the Apple Developer Program, at developer.apple.com/programs, with your Apple ID.
+2. Open **Xcode › Settings › Accounts** and add your Apple ID.
+3. Choose your team and click **Manage Certificates**. With **+**, create a **Developer ID Application** and then a **Developer ID Installer**.
+4. Check that they are there and copy their names:
 
    ```sh
    security find-identity -v | grep "Developer ID"
    ```
 
-5. Crea una contraseña específica de app en account.apple.com y guárdala en el llavero, para `notarytool`:
+5. Create an app-specific password at account.apple.com and keep it in the keychain, for `notarytool`:
 
    ```sh
-   xcrun notarytool store-credentials stemista-notary --apple-id <apple-id> --team-id <TEAMID> --password <contraseña-de-app>
+   xcrun notarytool store-credentials stemista-notary --apple-id <apple-id> --team-id <TEAMID> --password <app-specific-password>
    ```
 
-6. Añade estas tres líneas a `~/.zprofile` y abre un terminal nuevo:
+6. Add these three lines to `~/.zprofile` and open a new terminal:
 
    ```sh
-   export STEMISTA_SIGN_APP="Developer ID Application: <Nombre> (<TEAMID>)"
-   export STEMISTA_SIGN_INSTALLER="Developer ID Installer: <Nombre> (<TEAMID>)"
+   export STEMISTA_SIGN_APP="Developer ID Application: <Name> (<TEAMID>)"
+   export STEMISTA_SIGN_INSTALLER="Developer ID Installer: <Name> (<TEAMID>)"
    export STEMISTA_NOTARY_PROFILE=stemista-notary
    ```
 
-### El comando
+### The command
 
 ```sh
 npm run installer
 ```
 
-Con las tres variables, el comando hace lo mismo que sin ellas y además esto:
+With the three variables, the command does what it does without them, and also:
 
-1. Firma cada bundle de dentro afuera, y uv y `stemista-render` en el payload del motor, con `codesign --options runtime --timestamp`. La notarización rechaza un `.pkg` con un binario sin firmar dentro.
-2. Firma el `.pkg` con `productbuild --sign … --timestamp`.
-3. Lo revisa con `verify-pkg.mjs`.
-4. Lo sube con `xcrun notarytool submit --wait`. Si Apple no lo acepta, el comando para, deja el `.pkg` firmado y sin notarizar, e imprime el `xcrun notarytool log` que explica el motivo.
-5. Le grapa el ticket con `xcrun stapler staple`.
-6. Lo revisa con `verify-pkg.mjs --signed`: firma Developer ID con hardened runtime y sello de tiempo en cada bundle y en cada binario del motor, el `.pkg` firmado por un Developer ID Installer, el ticket grapado y `spctl --assess` aceptando el `.pkg` y cada bundle. Si una comprobación falla, borra el `.pkg`.
+1. Signs each bundle from the inside out, and uv and `stemista-render` in the engine payload, with `codesign --options runtime --timestamp`. Notarization rejects a `.pkg` with an unsigned binary inside.
+2. Signs the `.pkg` with `productbuild --sign … --timestamp`.
+3. Checks it with `verify-pkg.mjs`.
+4. Uploads it with `xcrun notarytool submit --wait`. If Apple does not accept it, the command stops, leaves the `.pkg` signed but not notarized, and prints the `xcrun notarytool log` command that explains why.
+5. Staples the ticket with `xcrun stapler staple`.
+6. Checks it with `verify-pkg.mjs --signed`: a Developer ID signature with the hardened runtime and a timestamp on each bundle and each engine binary, the `.pkg` signed by a Developer ID Installer, the ticket stapled, and `spctl --assess` accepting the `.pkg` and each bundle. If a check fails, it deletes the `.pkg`.
 
-Si pones una o dos de las tres variables, el comando para antes de compilar.
+With one or two of the three variables set, the command stops before building.
 
-El Python, las ruedas, ffmpeg y deno que uv descarga en el `postinstall` no van dentro del `.pkg`, así que no pasan por la notarización. uv los descarga como proceso de línea de comandos, sin el atributo de cuarentena, y Gatekeeper no los bloquea.
+The Python, the wheels, ffmpeg and deno that uv downloads in the `postinstall` are not inside the `.pkg`, so they don't go through notarization. uv downloads them as a command-line process, without the quarantine attribute, and Gatekeeper doesn't block them.
 
-### Por qué no hay entitlements
+### Why there are no entitlements
 
-Con el hardened runtime, un ejecutable necesita un entitlement para cada excepción que use. Stemista no usa ninguna:
+With the hardened runtime, an executable needs an entitlement for each exception it uses. Stemista uses none:
 
-- El plugin solo tiene una salida estéreo, sin bus de entrada, así que el Standalone nunca abre el micrófono.
-- El WebView es un WKWebView: WebKit ejecuta el JavaScript en sus propios procesos, firmados por Apple.
-- El VST3 y el AU cargan dentro del proceso del DAW, que aplica sus propios entitlements.
-- uv y `stemista-render` son programas de línea de comandos sin excepciones: no cargan código sin firmar en su propio proceso. El Python del motor lo ejecuta uv como otro proceso.
+- The plug-in has only a stereo output and no input bus, so the Standalone never opens the microphone.
+- The WebView is a WKWebView: WebKit runs the JavaScript in its own processes, signed by Apple.
+- The VST3 and the AU load inside the DAW's process, which applies its own entitlements.
+- uv and `stemista-render` are command-line programs without exceptions: they load no unsigned code into their own process. uv runs the engine's Python as another process.
+
+## The Windows installer
+
+`npm run installer:win`, on Windows only, builds `dist\Stemista-<version>-Windows.exe` with Inno Setup 6 from `plugin/installer/win/Stemista.iss`. It is unsigned, because there is no Windows code-signing certificate, so SmartScreen asks for **More info › Run anyway**; the release attests it with `actions/attest-build-provenance` (`gh attestation verify`). In order, the command:
+
+1. Checks the version in `package.json` against `plugin/CMakeLists.txt` and runs `tests/test-scripts.ps1` (skipped with `--no-tests`).
+2. Builds the UI, the plug-in and the engine's render tool. With `--prebuilt` it takes the VST3 and the Standalone in `plugin/build/Stemista_artefacts/Release` and the `stemista-render.exe` in `engine/tools/render/build`, as CI's `plugin` and `engine` jobs leave them. From the VST3 folder it copies only `Stemista.vst3`, without the linker's `.exp` and `.lib`. It checks that both carry `webapp/index.html` and `WebView2Loader.dll`.
+3. Downloads uv 0.10.10 for `x86_64-pc-windows-msvc` and checks the sha256 pinned in `plugin/installer/uv.mjs`. Downloads Microsoft's `vc_redist.x64.exe` and checks that its Authenticode signature is valid and Microsoft Corporation's. It keeps both in `plugin/build/downloads`.
+4. Stages in `plugin/build/installer-win/stage`: the VST3; the Standalone; the engine (the files git tracks in `engine/`, without `tests`, `e2e` or `eval`, plus the `stemista-render.exe` the engine builds with `python -m stemista_engine.tool build`, clang++ with the static C runtime, which the command checks in its import table, and uv with its licences); the bridge without `__pycache__`; the three scripts; and the texts.
+5. Runs ISCC.
+
+| Component | Destination |
+|---|---|
+| VST3 (always) | `C:\Program Files\Common Files\VST3\Stemista.vst3` |
+| Engine (always) | `C:\Program Files\Stemista\engine\`, and its environment in `%USERPROFILE%\AppData\Local\Stemista\engine-venv` |
+| Standalone | `C:\Program Files\Stemista\Stemista.exe`, `WebView2Loader.dll` and `webapp\` |
+| Bridge | `C:\Program Files\Stemista\StemistaBridge\` and a copy in `<User Library>\Remote Scripts\StemistaBridge\` |
+
+The scripts stay in `C:\Program Files\Stemista\scripts\`, because the uninstaller uses them too. Before it copies anything, `PrepareToInstall` runs `stop-engine.ps1`, which stops, with its process tree, every `python.exe` that runs `stemista_engine` from any user's `AppData\Local\Stemista`: on Windows a running Python keeps its `.pyd` files open. Restart Manager offers to close a DAW that has the VST3 loaded (`CloseApplicationsFilter` includes `*.vst3`; `stop-engine.ps1` frees the environment's `.pyd` files). `[InstallDelete]` removes the previous VST3, engine and bridge, so they never mix with the new ones. When the x64 Visual C++ runtime is missing, or older than the one it carries, the installer installs it: torch and onnxruntime need it, and the plug-in and `stemista-render` link it statically.
+
+### How the engine is set up on Windows
+
+`install-engine.ps1` runs as the user who opened the installer, not elevated, without a window:
+
+1. Sets `engine.json` aside while the environment changes, so an open plug-in can't start the old engine halfway, and stops the engine of that environment.
+2. If `nvidia-smi.exe` lists a GPU with driver 527.41 or later and compute capability 5.0 or more, it runs `uv sync --frozen --no-dev --python 3.12 --extra cuda`, and `--extra cpu` when that download or the import check fails. Without a GPU, `--extra cpu` straight away. Python 3.12 is managed by uv in `AppData\Local\Stemista\python` and the cache goes to `AppData\Local\Stemista\Cache\uv`. uv gets only the variables the script sets: it drops `UV_*`, `PYTHON*`, `VIRTUAL_ENV`, `CONDA_*` and `PIP_*`.
+3. Checks that `stemista_engine.server`, `imageio_ffmpeg`, `deno` and `torch` import, and runs `python -m stemista_engine.launch install`, which writes `engine.json`.
+
+When the engine cannot be set up, the `engine.json` that worked before comes back, but only if its engine still imports: an upgrade that installed the CUDA build, which then didn't load, and found no network for the CPU build has changed that environment. Otherwise `engine.json` holds an `error` that the plug-in shows. Everything is logged to `%USERPROFILE%\AppData\Local\Stemista\Logs\install.log`, with uv's and Python's output. `install-bridge.ps1` copies the bridge into the User Library of each `%APPDATA%\Ableton\Live *\Preferences\Library.cfg`, or into `Documents\Ableton\User Library` when none names one that exists.
+
+The scripts run in Windows PowerShell with the execution policy bypassed for their own process. A Group Policy that turns scripts off wins over that: then `install-engine.ps1` never runs, and a last step of the installer, which uses `cmd.exe` and not PowerShell, leaves an `engine.json` whose `error` says that the installer could not run its PowerShell script and what to do.
+
+Uninstalling from **Settings › Apps** stops the engine and removes `C:\Program Files\Stemista` and the VST3. The user's data stays: songs, `AppData\Local\Stemista` and the bridge in the User Library.
+
+### Tests on Windows
+
+`npm run installer:win:test` tests the three scripts with fake programs compiled in C# (uv, python, nvidia-smi), under paths with spaces, `é` and `Ł`. The `installer` job of `.github/workflows/windows.yml` runs `tests/install-check.ps1` on a clean runner. It first installs the `.exe` silently with a policy that turns PowerShell scripts off, and checks the `engine.json` error. It then installs again normally, starts the engine from `engine.json` as the plug-in does, and waits for `/health`. It sets the engine up for a second home with non-ASCII letters, and runs `engine/scripts/smoke.py` (FAST separation, beats, key and render of a synthesized song) with the installed Python. It measures what the engine takes, and uninstalls with both engines running.

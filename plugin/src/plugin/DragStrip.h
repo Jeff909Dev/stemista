@@ -13,7 +13,7 @@
     item whose WAV is missing shows a disabled chip. It is a JUCE component because
     performExternalDragDropOfFiles needs the OS mouse event of a real mouseDrag, which a WebView
     message does not reliably carry (the family's DragStrip.h, same lesson; the
-    page's own grips go through drag.start and MacSupport's startFileDrag). The WAVs are the
+    page's own grips go through drag.start and PlatformSupport.h's startFileDrag). The WAVs are the
     engine's renders, which it keeps: hosts such as Live keep the path of a dropped file.
     prepareFiles finds them on mouseDown.
 
@@ -132,6 +132,8 @@ public:
     }
 
     int armedFiles() const { return files.size(); }
+    /** For tests: a drag this strip started has not ended yet. */
+    bool dragInProgress() const { return dragging; }
     size_t chipCount() const { return buttons.size(); }
 
 private:

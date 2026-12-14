@@ -83,7 +83,8 @@ class FakeProvider:
         for name, data in song.parts.items():
             audio.write(parts / f"{name}.wav", data, audio.SAMPLE_RATE)
         (parts / "truth.json").write_text(json.dumps({
-            "beats": song.beats.tolist(), "downbeats": song.downbeats.tolist(), "root": key.root, "mode": key.mode}))
+            "beats": song.beats.tolist(), "downbeats": song.downbeats.tolist(), "root": key.root, "mode": key.mode}),
+            encoding="utf-8")
         mix = song.mix
         audio.write(work / "source.wav", mix, audio.SAMPLE_RATE)
         ctl.progress(1.0)
@@ -108,7 +109,7 @@ class FakeProvider:
         return paths
 
     def beats(self, source: Path, work: Path, ctl: Control) -> Tracked:
-        truth = json.loads((work / "fake" / "truth.json").read_text())
+        truth = json.loads((work / "fake" / "truth.json").read_text(encoding="utf-8"))
         self._wait(ctl)
         return Tracked(beats=truth["beats"], downbeats=truth["downbeats"], exact=True)
 

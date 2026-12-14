@@ -18,6 +18,10 @@
 //
 // The WAV is read as 16/24/32-bit PCM or 32/64-bit float, any channel count; the output is 32-bit float at the
 // input's rate and channel count, exactly outputSamples long. Exit 0 on success, 2 on bad arguments, 1 on I/O errors.
+//
+// Paths are UTF-8. On Windows main() would get its arguments in the PC's ANSI code page, which cannot spell every
+// file name (a song title in Japanese, a user name in Polish): there wmain() takes them as UTF-16, and files open
+// by their UTF-16 names.
 #include "signalsmith-stretch/signalsmith-stretch.h"
 
 #include <algorithm>
@@ -30,6 +34,13 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <share.h>
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -140,8 +151,39 @@ struct Parser {
 	}
 };
 
-bool readFile(const char *path, std::string &out) {
-	FILE *f = std::fopen(path, "rb");
+// --- files ----------------------------------------------------------------------------------------------------
+
+#ifdef _WIN32
+std::wstring widen(const std::string &s) {
+	int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), nullptr, 0);
+	std::wstring w(size_t(n), L'\0');
+	if (n > 0) MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), w.data(), n);
+	return w;
+}
+
+std::string narrow(const wchar_t *w) {
+	int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+	std::string s(size_t(n > 1 ? n - 1 : 0), '\0');
+	if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, s.data(), n, nullptr, nullptr);
+	return s;
+}
+
+// Shared like fopen's files elsewhere: the stems' renders all read the same map at once.
+FILE *openFile(const std::string &path, const char *mode) {
+	return _wfsopen(widen(path).c_str(), widen(mode).c_str(), _SH_DENYNO);
+}
+
+bool replaceFile(const std::string &from, const std::string &to) {
+	return MoveFileExW(widen(from).c_str(), widen(to).c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+}
+#else
+FILE *openFile(const std::string &path, const char *mode) { return std::fopen(path.c_str(), mode); }
+
+bool replaceFile(const std::string &from, const std::string &to) { return std::rename(from.c_str(), to.c_str()) == 0; }
+#endif
+
+bool readFile(const std::string &path, std::string &out) {
+	FILE *f = openFile(path, "rb");
 	if (!f) return false;
 	char buffer[1 << 16];
 	size_t got;
@@ -162,9 +204,9 @@ struct Audio {
 uint32_t u32(const unsigned char *b) { return b[0] | (b[1] << 8) | (b[2] << 16) | (uint32_t(b[3]) << 24); }
 uint16_t u16(const unsigned char *b) { return uint16_t(b[0] | (b[1] << 8)); }
 
-bool readWav(const char *path, Audio &audio, std::string &error) {
+bool readWav(const std::string &path, Audio &audio, std::string &error) {
 	std::string bytes;
-	if (!readFile(path, bytes)) { error = "cannot read " + std::string(path); return false; }
+	if (!readFile(path, bytes)) { error = "cannot read " + path; return false; }
 	auto *b = reinterpret_cast<const unsigned char *>(bytes.data());
 	size_t size = bytes.size();
 	if (size < 12 || std::memcmp(b, "RIFF", 4) != 0 || std::memcmp(b + 8, "WAVE", 4) != 0) {
@@ -214,7 +256,7 @@ bool readWav(const char *path, Audio &audio, std::string &error) {
 void put32(std::string &out, uint32_t v) { for (int i = 0; i < 4; ++i) out += char((v >> (8 * i)) & 0xFF); }
 void put16(std::string &out, uint16_t v) { out += char(v & 0xFF); out += char(v >> 8); }
 
-bool writeWav(const char *path, const std::vector<std::vector<float>> &data, int channels, double rate) {
+bool writeWav(const std::string &path, const std::vector<std::vector<float>> &data, int channels, double rate) {
 	size_t frames = data.empty() ? 0 : data[0].size();
 	uint32_t dataBytes = uint32_t(frames * channels * 4);
 	std::string header;
@@ -235,8 +277,8 @@ bool writeWav(const char *path, const std::vector<std::vector<float>> &data, int
 	put32(header, uint32_t(frames));
 	header += "data";
 	put32(header, dataBytes);
-	std::string tmp = std::string(path) + ".part";
-	FILE *f = std::fopen(tmp.c_str(), "wb");
+	std::string tmp = path + ".part";
+	FILE *f = openFile(tmp, "wb");
 	if (!f) return false;
 	bool ok = std::fwrite(header.data(), 1, header.size(), f) == header.size();
 	std::vector<float> interleaved(size_t(channels) * 8192);
@@ -247,7 +289,7 @@ bool writeWav(const char *path, const std::vector<std::vector<float>> &data, int
 		ok = std::fwrite(interleaved.data(), sizeof(float), n * channels, f) == n * channels;
 	}
 	ok = std::fclose(f) == 0 && ok;
-	return ok && std::rename(tmp.c_str(), path) == 0;
+	return ok && replaceFile(tmp, path);
 }
 
 // --- the map --------------------------------------------------------------------------------------------------
@@ -275,7 +317,8 @@ int usage(const char *why) {
 
 }  // namespace
 
-int main(int argc, char **argv) {
+int run(const std::vector<std::string> &argv) {
+	const int argc = int(argv.size());
 	if (argc < 4) return usage("missing arguments");
 	std::string mapText;
 	if (!readFile(argv[1], mapText)) return usage("cannot read the map");
@@ -292,8 +335,8 @@ int main(int argc, char **argv) {
 	if (const Json *f = spec.get("formant"); f && f->type == Json::Bool) formant = f->boolean;
 	for (int i = 4; i < argc; ++i) {
 		std::string arg = argv[i];
-		if (arg == "--semitones" && i + 1 < argc) semitones = std::atof(argv[++i]);
-		else if (arg == "--formant" && i + 1 < argc) formant = std::string(argv[++i]) == "on";
+		if (arg == "--semitones" && i + 1 < argc) semitones = std::atof(argv[++i].c_str());
+		else if (arg == "--formant" && i + 1 < argc) formant = argv[++i] == "on";
 		else return usage(("unknown argument " + arg).c_str());
 	}
 	if (!(std::fabs(semitones) <= 24)) return usage("semitones must lie in [-24, 24]");
@@ -301,7 +344,7 @@ int main(int argc, char **argv) {
 	Audio input;
 	std::string error;
 	if (!readWav(argv[2], input, error)) {
-		std::fprintf(stderr, "stemista-render: %s: %s\n", argv[2], error.c_str());
+		std::fprintf(stderr, "stemista-render: %s: %s\n", argv[2].c_str(), error.c_str());
 		return 1;
 	}
 	const double rate = input.rate;
@@ -371,8 +414,18 @@ int main(int argc, char **argv) {
 	}
 
 	if (!writeWav(argv[3], output, channels, rate)) {
-		std::fprintf(stderr, "stemista-render: cannot write %s\n", argv[3]);
+		std::fprintf(stderr, "stemista-render: cannot write %s\n", argv[3].c_str());
 		return 1;
 	}
 	return 0;
 }
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t **argv) {
+	std::vector<std::string> args;
+	for (int i = 0; i < argc; ++i) args.push_back(narrow(argv[i]));
+	return run(args);
+}
+#else
+int main(int argc, char **argv) { return run(std::vector<std::string>(argv, argv + argc)); }
+#endif

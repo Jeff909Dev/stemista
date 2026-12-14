@@ -16,7 +16,8 @@ def free_port() -> int:
 
 def test_the_engine_process_answers_and_a_second_one_exits(tmp_path):
     port = free_port()
-    env = {**os.environ, "STEMISTA_PORT": str(port), "STEMISTA_PROVIDER": "fake", "STEMISTA_HOME": str(tmp_path),
+    home = tmp_path / "José Ñ Łukasz"  # as a Windows user name can be; Ł is in no Western code page
+    env = {**os.environ, "STEMISTA_PORT": str(port), "STEMISTA_PROVIDER": "fake", "STEMISTA_HOME": str(home),
            "PYTHONUNBUFFERED": "1"}
     env.pop("STEMISTA_BRIDGE_PORT", None)
     log = open(tmp_path / "engine.log", "wb")
@@ -35,6 +36,8 @@ def test_the_engine_process_answers_and_a_second_one_exits(tmp_path):
         assert health["bridge"]["status"] == "missing"  # the fake provider never looks for Live on 9881
         second = subprocess.run([sys.executable, "-m", "stemista_engine"], env=env, capture_output=True, timeout=30)
         assert second.returncode == 3
+        logged = (tmp_path / "engine.log").read_bytes().decode("utf-8")  # its first line names its folder
+        assert "Łukasz" in logged and "Logging error" not in logged
     finally:
         proc.terminate()
         proc.wait(10)
