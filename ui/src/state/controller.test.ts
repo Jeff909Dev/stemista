@@ -453,6 +453,49 @@ describe("controller", () => {
     expect(cuts()).toBe(1);
   });
 
+  it("the drag strip shows a loop's chips before it is cut, without their files, and with them after", async () => {
+    const { plugin, state, of, actions } = start("ready");
+    plugin.advance(0);
+    await until(() => !!state().loaded, "the load");
+    const chips = () => of("drag.set").at(-1)!.items.map((i) => [i.label, typeof i.file]);
+    expect(chips()).toEqual([["VOCALS · 33–48", "object"], ["DRUMS · 33–48", "object"], ["BASS · 33–48", "object"], ["OTHER · 33–48", "object"]]);
+    actions.reach(true);
+    await until(() => dragSource(state()).status === "ready", "the cut");
+    expect(chips()).toEqual([["VOCALS · 33–48", "string"], ["DRUMS · 33–48", "string"], ["BASS · 33–48", "string"], ["OTHER · 33–48", "string"]]);
+  });
+
+  it("a press that comes before the cut (no move of the mouse was heard) drags as soon as it is there, unless let go or on another loop", async () => {
+    const { plugin, state, of, actions } = start("ready");
+    plugin.advance(0);
+    await until(() => !!state().loaded, "the load");
+    const cut = () => until(() => dragSource(state()).status === "ready", "the cut");
+    actions.drag();
+    expect(of("drag.start")).toHaveLength(0);
+    await cut();
+    expect(of("drag.start").map((d) => d.files.length)).toEqual([4]);
+    actions.jumpLoop(1);
+    actions.dragStem("bass");
+    await cut();
+    expect(of("drag.start").at(-1)?.files).toEqual([expect.stringMatching(/clips\/.*\/bass\.wav$/)]);
+    actions.jumpLoop(1);
+    let release = () => {};
+    plugin.engine.world.clipHold = new Promise<void>((resolve) => (release = resolve));
+    actions.drag();
+    await until(() => dragSource(state()).status === "cutting", "the cut to start");
+    actions.letGo();
+    release();
+    await cut();
+    expect(of("drag.start")).toHaveLength(2);
+    // Pressed on one loop, then another drawn: the press was for the first.
+    plugin.engine.world.clipHold = null;
+    actions.jumpLoop(1);
+    actions.drag();
+    actions.jumpLoop(1);
+    actions.reach(true);
+    await cut();
+    expect(of("drag.start")).toHaveLength(2);
+  });
+
   it("÷2 and ×2 on the tempo keep the loop, the loop before, the start and the view on the same music", async () => {
     const { plugin, state, actions } = start("stopped");
     plugin.advance(0);

@@ -10,7 +10,8 @@
 #include <vector>
 
 /** The native drag-to-DAW strip under the WebView: one chip per item of drag.set, in its order. An
-    item whose WAV is missing shows a disabled chip. It is a JUCE component because
+    item whose WAV is missing shows a disabled chip; one whose WAV is still to be made (a loop is cut as
+    the mouse comes: onEnter) looks ready, and a press on it drags once drag.set brings the file. It is a JUCE component because
     performExternalDragDropOfFiles needs the OS mouse event of a real mouseDrag, which a WebView
     message does not reliably carry (the family's DragStrip.h, same lesson; the
     page's own grips go through drag.start and PlatformSupport.h's startFileDrag). The WAVs are the
@@ -28,19 +29,31 @@ public:
     {
         std::string id;
         juce::String label;
-        bool ready = false;   // its file is on disk
+        bool ready = false;    // its file is on disk
+        bool toMake = false;   // its file comes with a later setChips
     };
 
     /** The files a drag of these items carries; empty with `error` set when one is missing. */
     std::function<juce::Array<juce::File> (const std::vector<std::string>& ids, juce::String& error)> prepareFiles;
     std::function<void (const juce::String&)> log;
+    /** The mouse came over the strip. */
+    std::function<void()> onEnter;
 
     void setChips (std::vector<Chip> chips)
     {
         if (dragging)
             return;   // never relayout under the user's hand
+        // The chip under a press keeps it only while it is the same one.
+        const auto pressedLabel = pressed >= 0 ? buttons[(size_t) pressed].label : juce::String();
         current = std::move (chips);
         layout();
+        if (pressed >= 0 && ((size_t) pressed >= buttons.size() || buttons[(size_t) pressed].label != pressedLabel))
+        {
+            pressed = -1;
+            files.clear();
+        }
+        if (hover >= (int) buttons.size())
+            hover = -1;
         repaint();
     }
 
@@ -64,11 +77,17 @@ public:
             paintChip (g, buttons[i], (int) i == hover || (int) i == pressed);
 
         const auto hint = status.isNotEmpty() ? status
-                        : anyReady() ? juce::String()
+                        : anyToDrag() ? juce::String()
                         : juce::String ("The stems of the song that plays show here, to drag into Live");
         g.setColour (kMuted);
         g.setFont (sansFont());
         g.drawText (hint, statusArea, juce::Justification::centredRight, true);
+    }
+
+    void mouseEnter (const juce::MouseEvent&) override
+    {
+        if (onEnter)
+            onEnter();
     }
 
     void mouseMove (const juce::MouseEvent& e) override { setHover (enabledChipAt (e.getPosition())); }
@@ -78,20 +97,17 @@ public:
     {
         pressed = enabledChipAt (e.getPosition());
         files.clear();
-        if (pressed < 0 || prepareFiles == nullptr)
-            return;
-        // Looked up on every gesture: never a stale "ready" flag.
-        juce::String error;
-        for (const auto& f : prepareFiles ({ buttons[(size_t) pressed].id }, error))
-            files.add (f.getFullPathName());
-        if (files.isEmpty())
-            setStatus ("Couldn't find the file: " + error);
+        arm();
         repaint();
     }
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (pressed < 0 || dragging || files.isEmpty() || e.getDistanceFromDragStart() < 4)
+        if (pressed < 0 || dragging)
+            return;
+        if (files.isEmpty())
+            arm();   // pressed before its file was made
+        if (files.isEmpty() || e.getDistanceFromDragStart() < 4)
             return;
         dragging = true;
         juce::Component::SafePointer<DragStrip> safe (this);
@@ -142,6 +158,7 @@ private:
         std::string id;
         juce::String label;
         bool enabled = false;
+        bool toMake = false;
         juce::Rectangle<int> bounds;
     };
 
@@ -185,9 +202,21 @@ private:
         g.drawFittedText (c.label, content, juce::Justification::centred, 1, 0.7f);
     }
 
-    bool anyReady() const
+    bool anyToDrag() const
     {
-        return std::any_of (current.begin(), current.end(), [] (const Chip& c) { return c.ready; });
+        return std::any_of (current.begin(), current.end(), [] (const Chip& c) { return c.ready || c.toMake; });
+    }
+
+    /** The pressed chip's file, looked up on every gesture: never a stale "ready" flag. */
+    void arm()
+    {
+        if (pressed < 0 || prepareFiles == nullptr || buttons[(size_t) pressed].toMake)
+            return;
+        juce::String error;
+        for (const auto& f : prepareFiles ({ buttons[(size_t) pressed].id }, error))
+            files.add (f.getFullPathName());
+        if (files.isEmpty())
+            setStatus ("Couldn't find the file: " + error);
     }
 
     void dragEnded()
@@ -232,7 +261,7 @@ private:
         area.removeFromLeft (12);
 
         for (const auto& c : current)
-            buttons.push_back ({ c.id, c.label, c.ready, {} });
+            buttons.push_back ({ c.id, c.label, c.ready || c.toMake, c.toMake, {} });
 
         // Each chip as wide as its label; all shrink together when they overflow the window.
         std::vector<int> widths;

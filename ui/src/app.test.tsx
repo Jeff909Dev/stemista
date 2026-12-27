@@ -151,11 +151,13 @@ describe("the screen", () => {
     await waitFor(() => expect(drag().getAttribute("aria-busy")).toBe("true"));
     expect(drag().getAttribute("aria-label")).toBe("Drag to Live: 4 WAV · 8 BARS");
     fireEvent.pointerDown(drag(), { button: 0 });
+    fireEvent.pointerUp(drag(), { button: 0 });
     expect(of("drag.start")).toHaveLength(0);
     plugin.engine.world.clipHold = null;
     release();
     await ready();
     expect(drag().hasAttribute("aria-busy")).toBe(false);
+    expect(of("drag.start")).toHaveLength(0);
     fireEvent.pointerDown(drag(), { button: 0 });
     expect(of("drag.start").at(-1)?.files).toEqual(["vocals", "drums", "bass", "other"].map((st) => expect.stringMatching(new RegExp(`/clips/${render.id}-128-160/${st}\\.wav$`))));
     fireEvent.pointerDown(screen.getByRole("button", { name: "Drag BASS to Live" }), { button: 0 });
@@ -343,6 +345,40 @@ describe("the screen", () => {
     expect((await screen.findByRole("tooltip", {}, { timeout: 2000 })).textContent).toBe(loop.getAttribute("title"));
     act(() => hover?.(null));
     expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("cuts the loop for a mouse only the plugin sees: over DRAG in a window that is not the key one, and over the drag strip", async () => {
+    for (const over of ["DRAG", "strip"] as const) {
+      const plugin = createMockPlugin({ scene: "ready", latency: 0, tickMs: 0 });
+      type At = { x: number; y: number } | null;
+      const hovers: ((at: At) => void)[] = [];
+      const strips: (() => void)[] = [];
+      const hover = (at: At) => act(() => hovers.forEach((fn) => fn(at)));
+      const app = startApp(
+        Object.assign(plugin, {
+          onHover: (fn: (at: At) => void) => (hovers.push(fn), () => {}),
+          onStrip: (fn: () => void) => (strips.push(fn), () => {}),
+        }),
+        FAST,
+      );
+      running.push({ plugin, app });
+      const { unmount } = render(<AppView app={app} />);
+      await loaded(app);
+      let under: Element = screen.getByRole("button", { name: "Double the loop" });
+      document.elementFromPoint = () => under;
+      hover({ x: 100, y: 240 });
+      await new Promise((r) => setTimeout(r, 60));
+      expect(app.store.get().clips.status).toBe("idle");
+      if (over === "DRAG") {
+        under = screen.getByRole("button", { name: /^Drag to Live/ });
+        hover({ x: 1030, y: 810 });
+      } else {
+        hover(null);
+        act(() => strips.forEach((fn) => fn()));
+      }
+      await waitFor(() => expect(app.store.get().clips.status).toBe("ready"));
+      unmount();
+    }
   });
 
   it("draws a loop with the mouse on the ruler, resizes it by its edge, and a click on a lane sets the start", async () => {

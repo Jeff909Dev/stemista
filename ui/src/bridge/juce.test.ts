@@ -64,6 +64,15 @@ describe("JUCE bridge", () => {
     expect(ticks).toHaveLength(1);
   });
 
+  it("says when the mouse comes over the drag strip (st_strip)", () => {
+    const { backend, fire } = fakeBackend();
+    const plugin = createJucePlugin({ backend });
+    let times = 0;
+    plugin.onStrip?.(() => times++);
+    fire("st_strip", null);
+    expect(times).toBe(1);
+  });
+
   it("passes st_hover points and null on, and drops anything else", () => {
     const { backend, fire } = fakeBackend();
     const plugin = createJucePlugin({ backend });

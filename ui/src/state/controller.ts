@@ -333,17 +333,40 @@ export function createController(plugin: Plugin, pace: Partial<Pace> = {}) {
     };
     if (key !== clipsKey) {
       clipsKey = key;
+      if (held?.key !== key) held = null;
       wait();
       const known = key ? clipSets.get(key) : undefined;
       // Setting it syncs again, and goes on below.
       return set({ clips: key && known ? { status: "ready", key, set: known } : { status: "idle" } });
     }
     if (!song || !request || !key || s.clips.status !== "idle") return;
-    if (!s.reaching) return wait();
-    cancelClips ??= after(p.clips, () => {
-      cancelClips = null;
+    const go = () => {
+      wait();
       void cut(song.id, request, key);
-    });
+    };
+    if (held) return go();
+    if (!s.reaching) return wait();
+    cancelClips ??= after(p.clips, go);
+  }
+
+  /**
+   * A press on DRAG (null) or on a lane's grip whose loop is not cut yet: no move of the mouse was heard
+   * before it, or it was quicker than the cut. The drag starts when the files are there, some 100 ms
+   * later: the plugin starts one while the button is down, whenever it is asked.
+   */
+  let held: { stem: StemId | null; key: string } | null = null;
+  function startDrag(stem: StemId | null) {
+    held = null;
+    const s = get();
+    const src = dragSource(s);
+    const song = songOf(s);
+    const request = clipRequest(s);
+    if (song && request && (src.status === "uncut" || src.status === "cutting")) {
+      held = { stem, key: clipKey(song.id, request) };
+      return syncClips();
+    }
+    const files = !stem ? dragFiles(s) : src.status === "ready" ? src.files.filter((f) => f.stem === stem) : [];
+    if (files.length) void plugin.send({ type: "drag.start", files: files.map((f) => f.file) });
   }
 
   async function cut(songId: string, request: ClipRequest, key: string) {
@@ -354,21 +377,27 @@ export function createController(plugin: Plugin, pace: Partial<Pace> = {}) {
     if (r.ok && fits) {
       clipSets.set(key, r.value);
       if (clipSets.size > 32) clipSets.delete(clipSets.keys().next().value as string);
-      return set({ clips: { status: "ready", key, set: r.value } });
+      set({ clips: { status: "ready", key, set: r.value } });
+      if (held) startDrag(held.stem);
+      return;
     }
+    held = null;
     const error = r.ok ? { message: "The engine cut other bars or stems than asked.", fix: null, status: null } : r.error;
     set({ clips: { status: "failed", key, error } });
   }
 
   /**
    * The native drag strip under the page: one chip per stem, named by its stem, of what the lane grips
-   * drag now (the render's WAVs, or the loop's clips with SEND LOOP); none until the loop is cut.
+   * drag (the render's WAVs, or the loop's clips with SEND LOOP, without their files until it is cut).
    */
   let dragSent: string | null = null;
   function syncDrag() {
     const src = dragSource(get());
-    const bars = src.status === "ready" && src.range ? ` · ${barsLabel(src.range)}` : "";
-    const items: DragItem[] = src.status === "ready" ? src.files.map((f) => ({ id: f.stem, file: f.file, label: `${stemWord(f.stem)}${bars}` })) : [];
+    const range = "range" in src ? src.range : null;
+    const bars = range ? ` · ${barsLabel(range)}` : "";
+    const soon = src.status === "uncut" || src.status === "cutting" ? (clipRequest(get())?.stems ?? []) : [];
+    const files: { stem: StemId; file: string | null }[] = src.status === "ready" ? src.files : soon.map((stem) => ({ stem, file: null }));
+    const items: DragItem[] = files.map((f) => ({ id: f.stem, file: f.file, label: `${stemWord(f.stem)}${bars}` }));
     const key = JSON.stringify(items);
     if (key === dragSent) return;
     dragSent = key;
@@ -442,7 +471,7 @@ export function createController(plugin: Plugin, pace: Partial<Pace> = {}) {
     setOptions,
     selectSong: (id: string) => void pickSong(id),
     /** The pointer or the focus came to a way out, or left it (app.tsx). */
-    reach: (reaching: boolean) => set({ reaching }),
+    reach: (reaching: boolean) => void (reaching !== get().reaching && set({ reaching })),
     /** STOP stops whatever sounds: the last song goes on while the one just picked renders. */
     togglePlay() {
       if (isSounding(get())) void plugin.send({ type: "stems.stop" });
@@ -533,15 +562,12 @@ export function createController(plugin: Plugin, pace: Partial<Pace> = {}) {
     },
     toggleSend: (stem: StemId) => setOptions({ sendOff: flip(get().options.sendOff, stem) }),
     /** The send bar's DRAG: the stems whose LED is on, of the range SEND says, as WAVs into Live. */
-    drag() {
-      const files = dragFiles(get()).map((f) => f.file);
-      if (files.length) void plugin.send({ type: "drag.start", files });
-    },
+    drag: () => startDrag(null),
     /** A lane's grip: that stem, of the range SEND says. */
-    dragStem(stem: StemId) {
-      const src = dragSource(get());
-      const file = src.status === "ready" ? src.files.find((f) => f.stem === stem)?.file : undefined;
-      if (file) void plugin.send({ type: "drag.start", files: [file] });
+    dragStem: (stem: StemId) => startDrag(stem),
+    /** The button went up: a drag still waiting for its loop does not start. */
+    letGo() {
+      held = null;
     },
     reveal: (file: string) => void plugin.send({ type: "reveal", file }),
 

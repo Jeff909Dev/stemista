@@ -6,14 +6,14 @@ import type { Plugin } from "../bridge/types";
 import { createController, type Controller, type Pace } from "./controller";
 import type { State } from "./model";
 
-/** `build`: the plugin's from its initialisation data, until st_state says it; `onHover`: st_hover, when the plugin sends it. */
-export type App = Controller & { kind: Plugin["kind"]; build: string | null; onHover: Plugin["onHover"] };
+/** `build`: the plugin's from its initialisation data, until st_state says it; `onHover`, `onStrip`: st_hover and st_strip, when the plugin sends them. */
+export type App = Controller & { kind: Plugin["kind"]; build: string | null; onHover: Plugin["onHover"]; onStrip: Plugin["onStrip"] };
 
 /** Starts a controller on `plugin` for the page's life. */
 export function startApp(plugin: Plugin, pace?: Partial<Pace>, build: string | null = null): App {
   const controller = createController(plugin, pace);
   controller.start();
-  return { ...controller, kind: plugin.kind, build, onHover: plugin.onHover?.bind(plugin) };
+  return { ...controller, kind: plugin.kind, build, onHover: plugin.onHover?.bind(plugin), onStrip: plugin.onStrip?.bind(plugin) };
 }
 
 /**

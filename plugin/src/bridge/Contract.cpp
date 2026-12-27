@@ -110,6 +110,13 @@ namespace
             return error.empty() ? paths::expandHome (path) : juce::File();
         }
 
+        /** An absolute path, or juce::File() for null. A field left out fails: null is said. */
+        juce::File fileOrNull (const char* name)
+        {
+            const auto* o = value.getDynamicObject();
+            return o != nullptr && o->hasProperty (name) && value[name].isVoid() ? juce::File() : file (name);
+        }
+
         std::optional<StemId> stem (const char* name)
         {
             const auto s = stemFromName (value[name].toString().toStdString());
@@ -248,7 +255,7 @@ namespace
                 Fields one (item, f.type + " item");
                 if (! isObject (item))
                     one.fail ("", "must be an object");
-                DragItem d { one.text ("id").toStdString(), one.file ("file"), one.text ("label") };
+                DragItem d { one.text ("id").toStdString(), one.fileOrNull ("file"), one.text ("label") };
                 f.take (one);
                 if (! f.error.empty())
                     break;

@@ -50,6 +50,8 @@ const EVENT_IDS: Record<PluginEventName, string> = { state: EVENT_STATE, transpo
 
 /** The plugin's optional mouse-position event (its contract's EVENT_HOVER). */
 export const EVENT_HOVER = "st_hover";
+/** The mouse came over the native drag strip (its contract's EVENT_STRIP). */
+export const EVENT_STRIP = "st_strip";
 
 /** A text of the WebView's initialisation data, which JUCE hands over as a list of values; null when it is not there. */
 export function initialText(data: Record<string, unknown> | undefined, key: string): string | null {
@@ -186,11 +188,17 @@ export function createJucePlugin(
     return () => backend.removeEventListener(handle);
   }
 
+  function onStrip(listener: () => void): Unsubscribe {
+    const handle = backend.addEventListener(EVENT_STRIP, () => listener());
+    handles.push(handle);
+    return () => backend.removeEventListener(handle);
+  }
+
   function dispose() {
     backend.removeEventListener(completion);
     handles.splice(0).forEach((h) => backend.removeEventListener(h));
     pending.clear();
   }
 
-  return { kind: "juce", hostless: /standalone/i.test(initialText(juce.initialisationData, "wrapper") ?? ""), send, on, onHover, dispose };
+  return { kind: "juce", hostless: /standalone/i.test(initialText(juce.initialisationData, "wrapper") ?? ""), send, on, onHover, onStrip, dispose };
 }

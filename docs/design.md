@@ -227,7 +227,8 @@ under it, 34 px, so the window is 1280 × 874. The page's lane heads and the sen
 from their mouse press: the plugin starts the OS drag while the left button is still held, from an
 event like the press where the mouse is (the page's message comes after AppKit's own event). Where
 that fails, the strip's chips drag the same files. C++ tells the page where the mouse is
-(`st_hover`) while the window is not key, for its tooltips. The editor never takes the keyboard nor
+(`st_hover`) while the window is not key, for its tooltips and for the loop it cuts as the mouse comes
+to a way out. A chip whose `file` is null is still to be made: it shows, and drags once the file comes. The editor never takes the keyboard nor
 brings a window forward.
 
 ## Send to Live
@@ -269,9 +270,10 @@ Drag to DAW (the lane heads and the send row's DRAG): the native drag strip drag
 render's WAVs (the `print` files), the same files the send uses. With SEND = LOOP it drags the loop
 instead: `POST /songs/{id}/clips` cuts it from the render (whole samples, no fades, so it loops
 seamlessly in Live), asked for when the pointer or the focus comes to a way out (the send row, a lane's
-head): a cut of 16 bars takes some 20 ms, so the files are ready before the mouse press, and a loop
+head, the native strip, which says so with `st_strip`): a cut of 16 bars takes some 20 ms, so the files are ready before the mouse press, and a loop
 only listened to leaves nothing on the disk (about 45 MB each, never deleted, since Live plays a
-dropped file from where it lies).
+dropped file from where it lies). A press that comes first, with no move of the mouse heard before it,
+waits for the cut and drags then, unless the button went up.
 
 ## UI
 

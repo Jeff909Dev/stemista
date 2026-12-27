@@ -32,6 +32,8 @@ export interface Plugin {
    * moves, so no :hover and no title tooltips; the editor sends the mouse position instead.
    */
   onHover?(listener: (at: HostHover) => void): Unsubscribe;
+  /** The plugin's st_strip (optional): the mouse came over the native drag strip, which is not in the page. */
+  onStrip?(listener: () => void): Unsubscribe;
   /** Drops listeners and timers; the view calls it on unmount. */
   dispose(): void;
 }

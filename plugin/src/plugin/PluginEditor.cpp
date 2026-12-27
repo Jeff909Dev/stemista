@@ -149,6 +149,11 @@ StemistaEditor::StemistaEditor (StemistaProcessor& p)
     addAndMakeVisible (*web);
 
     strip.log = [this] (const juce::String& line) { owner.log (line); };
+    strip.onEnter = [this]
+    {
+        if (web != nullptr && uiReady)
+            web->emitEventIfBrowserIsVisible (st::kEventStrip, juce::var());
+    };
     // The chips' WAVs are the engine's renders, already on disk: a drag carries them as they are.
     strip.prepareFiles = [this] (const std::vector<std::string>& ids, juce::String& error)
     {
@@ -211,7 +216,7 @@ void StemistaEditor::relayHover()
         hoverWatch = WebHoverWatch::start (*this, [this] (HoverRelay::Hover at) { hover.mouse (at); });
     if (hoverWatch == nullptr)
         return;
-    // For the page's tooltips only: CSS :hover follows WebKit alone, so in a window that is not key
+    // For the page's tooltips, and for the loop it cuts as the mouse comes to a way out: CSS :hover follows WebKit alone, so in a window that is not key
     // no control lights up under the mouse.
     hover.tick (hoverWatch->windowIsKey(), juce::Time::getMillisecondCounterHiRes(), [this] (HoverRelay::Hover at)
     {
@@ -241,7 +246,7 @@ void StemistaEditor::showDragItems()
 {
     std::vector<DragStrip::Chip> chips;
     for (const auto& item : owner.dragItems)
-        chips.push_back ({ item.id, item.label, item.file.existsAsFile() });
+        chips.push_back ({ item.id, item.label, item.file.existsAsFile(), item.toMake() });
     strip.setChips (std::move (chips));
 }
 

@@ -6,6 +6,7 @@
 //   C++ -> JS   event "st_state"      payload PluginState    (whole, on ui.ready and whenever it changes)
 //   C++ -> JS   event "st_transport"  payload TransportTick  (30 Hz while the editor is open)
 //   C++ -> JS   event "st_hover"      payload HostHover      (where the mouse is, while the plugin window is not key)
+//   C++ -> JS   event "st_strip"      payload null           (the mouse came over the native drag strip)
 //
 // The engine (stemista-engine, HTTP on 127.0.0.1:9882) owns jobs, songs, renders and settings; its
 // API and types are shared/engine-api.ts. The UI reaches it only through the `engine` command, and
@@ -15,6 +16,7 @@ export const NATIVE_COMMAND = "st_command";
 export const EVENT_STATE = "st_state";
 export const EVENT_TRANSPORT = "st_transport";
 export const EVENT_HOVER = "st_hover";
+export const EVENT_STRIP = "st_strip";
 
 export const ENGINE_PORT = 9882;
 
@@ -53,8 +55,9 @@ export type EngineMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 export type LaunchQuantize = "now" | "beat" | "bar";
 
 /** One chip of the native drag strip: dragging it drops `file` into Live. Every `file` of a command is an
- * absolute path; one that starts with "~/" is in the user's home. */
-export type DragItem = { id: string; file: string; label: string };
+ * absolute path; one that starts with "~/" is in the user's home. A null `file` is still to be made (a loop
+ * is cut as the mouse comes, st_strip): its chip shows, and drags once a drag.set says where it is. */
+export type DragItem = { id: string; file: string | null; label: string };
 
 export type StemFile = { stem: StemId; file: string };
 
@@ -121,8 +124,8 @@ export type Level = { peak: number; rms: number };
 
 /**
  * st_hover: WebKit gives a page no mouse moves while its window is not the key one (the user works in Live,
- * then points at the plugin), so C++ says where the mouse is, in the page's CSS pixels, for tooltips;
- * null when it left the page. Sent at most every 30 ms, and only while the window is not key.
+ * then points at the plugin), so C++ says where the mouse is, in the page's CSS pixels, for tooltips
+ * and for the loop cut as the mouse comes to a way out; null when it left the page. Sent at most every 30 ms, and only while the window is not key.
  */
 export type HostHover = { x: number; y: number } | null;
 

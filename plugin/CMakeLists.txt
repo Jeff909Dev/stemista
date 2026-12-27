@@ -172,6 +172,7 @@ target_sources(StemistaTests PRIVATE
     tests/AudioFileTests.cpp
     tests/AudioThreadTests.cpp
     tests/ContractTests.cpp
+    tests/DragStripTests.cpp
     tests/DragWindowsTests.cpp
     tests/EngineTests.cpp
     tests/FakeEngine.cpp

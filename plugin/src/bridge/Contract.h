@@ -23,14 +23,16 @@ constexpr const char* kNativeCommand = "st_command";
 constexpr const char* kEventState = "st_state";
 constexpr const char* kEventTransport = "st_transport";
 constexpr const char* kEventHover = "st_hover";
+constexpr const char* kEventStrip = "st_strip";
 constexpr int kEnginePort = 9882;
 
 /** One chip of the native drag strip: dragging it drops `file` into Live. */
 struct DragItem
 {
     std::string id;
-    juce::File file;
+    juce::File file;   // juce::File() while it is still to be made (null in the command)
     juce::String label;
+    bool toMake() const { return file == juce::File(); }
     friend bool operator== (const DragItem&, const DragItem&) = default;
 };
 

@@ -169,6 +169,11 @@ TEST_CASE ("contract: drag.set lists chips, one bad item refuses the whole comma
     if (set.items.size() == 2)
         CHECK (set.items[1] == (DragItem { "drums", juce::File (sttest::onDisk ("/r/drums.wav")), "DRUMS" }));
     CHECK (parsed<cmd::DragSet> (R"({"type":"drag.set","items":[]})").items.empty());
+    // null: still to be made. Left out, or not a path, it is refused.
+    const auto toMake = parsed<cmd::DragSet> (R"({"type":"drag.set","items":[{"id":"bass","file":null,"label":"BASS"}]})");
+    CHECK (toMake.items.size() == 1 && toMake.items[0].toMake());
+    CHECK (! set.items.empty() && ! set.items[0].toMake());
+    CHECK_EQ (errorOf (R"({"type":"drag.set","items":[{"id":"a","label":"A"}]})"), std::string ("drag.set item: file must be a non-empty string"));
     CHECK_EQ (errorOf (R"({"type":"drag.set","items":[{"id":"a","file":"{root}/x/a.wav"}]})"), std::string ("drag.set item: label must be a non-empty string"));
     CHECK_EQ (errorOf (R"({"type":"drag.set","items":[{"id":"a","file":"x/a.wav","label":"A"}]})"), std::string ("drag.set item: file must be an absolute path"));
     CHECK_EQ (errorOf (R"({"type":"drag.set"})"), std::string ("drag.set: items must be an array"));

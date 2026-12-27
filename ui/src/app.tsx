@@ -1,4 +1,4 @@
-import { useEffect, type SyntheticEvent } from "react";
+import { useCallback, useEffect, type SyntheticEvent } from "react";
 import type { HostWindow } from "./bridge/connect";
 import { Header } from "./components/header";
 import { HoverTip } from "./components/hover-tip";
@@ -40,11 +40,15 @@ export function AppView({ app }: { app: AppHandle }) {
 function Shell({ kind }: { kind: AppHandle["kind"] }) {
   useSpacePassthrough();
   const settled = isSettled(useAppState());
-  const { actions } = useApp();
-  const reach = (e: SyntheticEvent) => actions.reach(e.target instanceof Element && !!e.target.closest(WAYS_OUT));
+  const { actions, onHover, onStrip } = useApp();
+  const reachAt = useCallback((el: EventTarget | null) => actions.reach(el instanceof Element && !!el.closest(WAYS_OUT)), [actions]);
+  const reach = (e: SyntheticEvent) => reachAt(e.target);
+  // What the page does not hear itself: the mouse while the window is not the key one, and over the native strip.
+  useEffect(() => onHover?.((at) => at && reachAt(document.elementFromPoint(at.x, at.y))), [onHover, reachAt]);
+  useEffect(() => onStrip?.(() => actions.reach(true)), [onStrip, actions]);
   return (
     // data-settled: the screenshot harness waits for every first answer before it shoots.
-    <div data-plugin={kind} data-settled={settled} onPointerOver={reach} onFocus={reach} className="relative flex h-full min-h-0 flex-col overflow-hidden bg-black font-sans text-[var(--foreground)]">
+    <div data-plugin={kind} data-settled={settled} onPointerOver={reach} onFocus={reach} onPointerUp={actions.letGo} onPointerCancel={actions.letGo} className="relative flex h-full min-h-0 flex-col overflow-hidden bg-black font-sans text-[var(--foreground)]">
       <Header />
       <main className="flex min-h-0 flex-1 flex-col">
         <SongsRow />
