@@ -23,8 +23,12 @@ export type World = {
   /** Newest first. */
   jobs: Job[];
   songs: Song[];
+  /** The engine is off: every request fails with this. */
+  down: SendFailure | null;
   /** The next sends fail with this. */
   sendFailure: SendFailure | null;
+  /** The next renders fail with this. */
+  renderFailure: SendFailure | null;
   /** The next sends never answer (the shots hold the busy state). */
   sendHangs: boolean;
   /** The next POST /songs/{id}/clips fail with this. */
@@ -55,9 +59,9 @@ const TICK_MS = 100;
 
 /** Links that fail, as YouTube fails them: the words in the URL pick the error. */
 const LINK_FAILURES: { match: RegExp; state: JobState; error: string }[] = [
-  { match: /age|restrict/i, state: "downloading", error: "Age-restricted video" },
-  { match: /private/i, state: "downloading", error: "Private video: sign-in needed" },
-  { match: /gone|removed/i, state: "downloading", error: "Video unavailable" },
+  { match: /age|restrict/i, state: "downloading", error: "This video is age-restricted and YouTube asks to sign in" },
+  { match: /private/i, state: "downloading", error: "This video is private" },
+  { match: /gone|removed/i, state: "downloading", error: "This video is unavailable" },
   { match: /oom|memory/i, state: "separating", error: "Out of memory while splitting" },
 ];
 
@@ -107,7 +111,9 @@ export function createMockEngine(world: World, host: () => HostReading, options:
     });
 
   // --- the job queue: one job runs at a time, the rest wait in order --------------------------------
-  const queued = () => world.jobs.filter((j) => j.state === "queued").reverse();
+  /** The work's order, which is not the list's: the list has the newest paste first. A scene's own queue is newest first. */
+  const line = world.jobs.map((j) => j.id).reverse();
+  const queued = () => world.jobs.filter((j) => j.state === "queued").sort((a, b) => line.indexOf(a.id) - line.indexOf(b.id));
   const renumber = () => {
     const order = queued().map((j) => j.id);
     world.jobs = world.jobs.map((j) => ({ ...j, position: j.state === "queued" ? order.indexOf(j.id) + 1 : null }));
@@ -276,8 +282,15 @@ export function createMockEngine(world: World, host: () => HostReading, options:
         if (!isRecord(body) || typeof body.text !== "string") return err(400, "The body must be { text, layout, quality }.");
         const layout = body.layout === 6 ? 6 : 4;
         const quality = body.quality === "fast" ? "fast" : "best";
-        const links = linksIn(body.text).flatMap((url) => (/[?&]list=/.test(url) && !/[?&]v=/.test(url) ? [1, 2, 3].map((n) => `https://www.youtube.com/watch?v=pl${hash(url + n).toString(36)}`) : [url]));
-        if (!links.length) return err(400, "No YouTube link in what you pasted.", "Paste a watch, youtu.be, shorts or music.youtube link.");
+        // As the engine's fake provider: a playlist has three songs, or as many as its id's last "_120" says; the first 50 go in.
+        let leftOut = 0;
+        const links = linksIn(body.text).flatMap((url) => {
+          if (!/[?&]list=/.test(url) || /[?&]v=/.test(url)) return [url];
+          const total = Number(/_(\d+)$/.exec(url)?.[1] ?? 3);
+          leftOut += Math.max(0, total - 50);
+          return Array.from({ length: Math.min(total, 50) }, (_, i) => `https://www.youtube.com/watch?v=pl${hash(url + (i + 1)).toString(36)}`);
+        });
+        if (!links.length) return err(400, "No YouTube links in the text", "Paste a video or playlist link.");
         const now = Date.now();
         const added: Job[] = links.map((url, i) => ({
           id: `job-${now.toString(36)}-${made++}`,
@@ -293,9 +306,10 @@ export function createMockEngine(world: World, host: () => HostReading, options:
           quality,
           createdAt: new Date(now + i).toISOString(),
         }));
-        world.jobs = [...[...added].reverse(), ...world.jobs];
+        world.jobs = [...added, ...world.jobs];
+        line.push(...added.map((j) => j.id));
         renumber();
-        return ok({ jobs: added.map((a) => world.jobs.find((j) => j.id === a.id)!) });
+        return ok({ jobs: added.map((a) => world.jobs.find((j) => j.id === a.id)!), leftOut });
       }
       if (method === "POST" && id === "clear-done") {
         world.jobs = world.jobs.filter((j) => j.state !== "ready" && j.state !== "canceled");
@@ -306,6 +320,7 @@ export function createMockEngine(world: World, host: () => HostReading, options:
       if (method === "POST" && sub === "retry") {
         if (job.state !== "failed" && job.state !== "canceled") return err(409, "Only a failed or canceled job can be retried.");
         forgiven.add(job.id);
+        line.push(...line.splice(line.indexOf(job.id), 1));
         update(job.id, { state: "queued", progress: 0, error: null });
         renumber();
         return ok(world.jobs.find((j) => j.id === job.id));
@@ -337,6 +352,7 @@ export function createMockEngine(world: World, host: () => HostReading, options:
         const missing = request.stems.find((st) => !LAYOUTS[s.layout].some((x) => x === st));
         if (missing) return err(400, `${s.title} has no ${missing} stem.`);
         await sleep(RENDER_MS * Math.min(1, options.latency / 60));
+        if (world.renderFailure) return err(world.renderFailure.status, world.renderFailure.error, world.renderFailure.fix);
         return ok(renderOf(s, request));
       }
       if (method === "POST" && sub === "send") return send(s, body);
@@ -360,6 +376,7 @@ export function createMockEngine(world: World, host: () => HostReading, options:
     world,
     async handle(method: EngineMethod, path: string, body?: unknown): Promise<HttpReply> {
       await sleep(options.latency);
+      if (world.down) return err(world.down.status, world.down.error, world.down.fix);
       return route(method, path, body);
     },
     /** The render a scene starts with already loaded in the player, the same the engine answers. */

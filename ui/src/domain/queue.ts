@@ -44,6 +44,12 @@ export function barProgress(job: Pick<Job, "state" | "progress" | "detail">): nu
   return job.detail ? Math.max(0, Math.min(1, job.detail.progress)) : overallProgress(job);
 }
 
+/** Why a job failed, in the few words a row holds (the whole reason is its tooltip): "Age-restricted" of "This video is age-restricted and YouTube asks to sign in". */
+export function shortReason(error: string): string {
+  const said = error.trim().replace(/^(This video is|The download failed:)\s+/i, "").split(/\s+and YouTube\s/)[0]!;
+  return said.charAt(0).toUpperCase() + said.slice(1);
+}
+
 /** "62 %". */
 export const fmtProgress = (p: number): string => `${Math.floor(Math.max(0, Math.min(1, p)) * 100)} %`;
 

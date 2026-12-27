@@ -13,7 +13,7 @@ from .clips import Clipper, check_length
 from .errors import EngineError, bad_request, not_found
 from .files import read_json, write_json
 from .jobs import JobQueue
-from .models import (BeatRange, ClipRequest, ClipSet, Health, Job, JobsRequest, Key, Render, RenderRequest,
+from .models import (BeatRange, ClipRequest, ClipSet, Health, Job, JobsAdded, JobsRequest, Key, Render, RenderRequest,
                      SendRequest, SendResult, Settings, Song, StemFile)
 from .paths import Paths, default_paths
 from .pipeline import Pipeline
@@ -25,6 +25,8 @@ from .songs import SongStore
 
 log = logging.getLogger("stemista.engine")
 MAX_POINTS = 16384
+# A playlist adds its first songs up to this many: each takes minutes and hundreds of MB, and a channel has thousands.
+MAX_PLAYLIST = 50
 
 
 class Engine:
@@ -59,15 +61,18 @@ class Engine:
 
     # -- jobs ----------------------------------------------------------------------------------------------------
 
-    def submit(self, req: JobsRequest) -> list[Job]:
+    def submit(self, req: JobsRequest) -> JobsAdded:
         found = links.parse(req.text)
         if not found:
             raise bad_request("No YouTube links in the text",
-                              "Paste watch, youtu.be, shorts, music.youtube or playlist links.")
+                              "Paste a video or playlist link.")
         items: list[tuple[str, str | None]] = []
+        left_out = 0
         for link in found:
-            items.extend(self.provider.expand(link))
-        return self.jobs.submit(links.dedupe_videos(items), req.layout, req.quality)
+            videos, left = self.provider.expand(link, MAX_PLAYLIST)
+            items.extend(videos)
+            left_out += left
+        return JobsAdded(jobs=self.jobs.submit(links.dedupe_videos(items), req.layout, req.quality), left_out=left_out)
 
     # -- songs ---------------------------------------------------------------------------------------------------
 

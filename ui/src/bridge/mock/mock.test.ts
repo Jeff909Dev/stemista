@@ -6,7 +6,7 @@ import {
   parseErrorReply,
   parseHealth,
   parseJob,
-  parseJobs,
+  parseJobs, parseJobsAdded,
   parseLiveState,
   parsePeaks,
   parseRender,
@@ -77,10 +77,16 @@ describe("mock engine", () => {
       ["queued", 1],
       ["queued", 2],
     ]);
+    // The newest paste first, each in its own order, and worked in the order they came.
+    await call(e, parseJobs, "POST", "/jobs", { text: "https://youtu.be/ddd1234567 https://youtu.be/eee1234567", layout: 4, quality: "best" });
+    const list = await call(e, parseJobs, "GET", "/jobs");
+    expect(list.jobs.map((j) => [/(aaa|bbb|ddd|eee)/.exec(j.url)?.[0], j.position])).toEqual([["ddd", 3], ["eee", 4], ["aaa", 1], ["bbb", 2]]);
     const f = await failure(e, "POST", "/jobs", { text: "hello", layout: 4, quality: "best" });
-    expect(f).toMatchObject({ status: 400, error: "No YouTube link in what you pasted." });
+    expect(f).toMatchObject({ status: 400, error: "No YouTube links in the text" });
     const playlist = await call(e, parseJobs, "POST", "/jobs", { text: "https://www.youtube.com/playlist?list=PLabc", layout: 6, quality: "fast" });
     expect(playlist.jobs).toHaveLength(3);
+    const long = await call(e, parseJobsAdded, "POST", "/jobs", { text: "https://www.youtube.com/playlist?list=PLlong_00120", layout: 4, quality: "fast" });
+    expect([long.jobs.length, long.leftOut]).toEqual([50, 70]);
   });
 
   it("moves a job through download, split and analysis to a song, one job at a time", async () => {
@@ -90,7 +96,7 @@ describe("mock engine", () => {
     for (let i = 0; i < 20; i++) {
       e.step();
       const { jobs } = await call(e, parseJobs, "GET", "/jobs");
-      const first = jobs[jobs.length - 1]!;
+      const first = jobs[0]!;
       if (seen[seen.length - 1] !== first.state) seen.push(first.state);
       expect(jobs.filter((j) => ["downloading", "separating", "analyzing"].includes(j.state)).length).toBeLessThanOrEqual(1);
     }
@@ -108,7 +114,7 @@ describe("mock engine", () => {
     const { jobs } = await call(e, parseJobs, "POST", "/jobs", { text: "https://youtu.be/ageRestr12", layout: 4, quality: "best" });
     const id = jobs[0]!.id;
     for (let i = 0; i < 4; i++) e.step();
-    expect(await call(e, parseJobs, "GET", "/jobs").then((r) => r.jobs[0])).toMatchObject({ state: "failed", error: "Age-restricted video" });
+    expect(await call(e, parseJobs, "GET", "/jobs").then((r) => r.jobs[0])).toMatchObject({ state: "failed", error: "This video is age-restricted and YouTube asks to sign in" });
     expect((await call(e, parseJob, "POST", `/jobs/${id}/retry`)).state).toBe("queued");
     for (let i = 0; i < 20; i++) e.step();
     expect((await call(e, parseJobs, "GET", "/jobs")).jobs[0]?.state).toBe("ready");
@@ -274,9 +280,9 @@ describe("mock plugin", () => {
     const { p, last } = pluginFor("first-run");
     p.setHost({ playing: true, ppq: 0.5 });
     expect(await p.send({ type: "stems.play", fromBeat: 0, launch: "bar" })).toMatchObject({ ok: false });
-    await p.send({ type: "stems.load", songId: "s", renderId: "r1", bpm: 124, firstBeat: -4, files: [{ stem: "vocals", file: "/v.wav" }] });
+    const load = p.send({ type: "stems.load", songId: "s", renderId: "r1", bpm: 124, firstBeat: -4, files: [{ stem: "vocals", file: "/v.wav" }] });
     expect(p.inspect().state.player).toMatchObject({ loading: true, status: "stopped" });
-    await new Promise((r) => setTimeout(r, 5));
+    expect(await load).toEqual({ ok: true });
     expect(p.inspect().state.player?.loading).toBe(false);
     await p.send({ type: "stems.loop", loop: { startBeat: 0, endBeat: 8 } });
     await p.send({ type: "stems.play", fromBeat: 0, launch: "bar" });
@@ -296,7 +302,7 @@ describe("mock plugin", () => {
   it("plays the previous render on through a load, and an armed start lets it go on until its boundary", async () => {
     const { p, last } = pluginFor("ready");
     p.advance(0);
-    await p.send({ type: "stems.load", songId: "song-night-shift", renderId: "next", bpm: 126, firstBeat: -4, files: [{ stem: "vocals", file: "/v.wav" }] });
+    const load = p.send({ type: "stems.load", songId: "song-night-shift", renderId: "next", bpm: 126, firstBeat: -4, files: [{ stem: "vocals", file: "/v.wav" }] });
     expect(p.inspect().state.player).toMatchObject({ renderId: "next", loading: true, status: "playing" });
     p.advance(0);
     expect(last().songBeat).toBeCloseTo(153.6, 6);
@@ -304,6 +310,9 @@ describe("mock plugin", () => {
     expect(p.inspect().state.player?.status).toBe("armed");
     p.advance(0);
     expect(last().songBeat).toBeCloseTo(153.6, 6);
+    // A later load takes its place: the first one says so.
+    const later = p.send({ type: "stems.load", songId: "song-night-shift", renderId: "last", bpm: 127, firstBeat: -4, files: [{ stem: "vocals", file: "/v.wav" }] });
+    expect([await load, await later]).toEqual([{ ok: false, error: "A later stems.load replaced this one" }, { ok: true }]);
   });
 
   it("with Live stopped, plays on its own clock, and re-arms on Live's next bar when Live starts", async () => {
@@ -317,7 +326,7 @@ describe("mock plugin", () => {
     expect(p.inspect().state.player?.status).toBe("armed");
   });
 
-  it("keeps mutes and solos per stem, and a new load starts from a clean mix", async () => {
+  it("keeps mutes and solos per stem through loads, a stem the next render lacks included", async () => {
     const { p } = pluginFor("first-run");
     const files = [{ stem: "vocals" as const, file: "/v.wav" }, { stem: "drums" as const, file: "/d.wav" }];
     await p.send({ type: "stems.load", songId: "s", renderId: "r1", bpm: 124, firstBeat: 0, files });
@@ -325,7 +334,9 @@ describe("mock plugin", () => {
     await p.send({ type: "stems.mix", stem: "drums", solo: true });
     expect(p.inspect().state.player?.mix).toEqual({ vocals: { mute: true, solo: false, gainDb: 0 }, drums: { mute: false, solo: true, gainDb: 0 } });
     await p.send({ type: "stems.load", songId: "s", renderId: "r2", bpm: 126, firstBeat: 0, files });
-    expect(p.inspect().state.player?.mix.vocals?.mute).toBe(false);
+    expect(p.inspect().state.player?.mix.vocals?.mute).toBe(true);
+    await p.send({ type: "stems.load", songId: "s", renderId: "r3", bpm: 126, firstBeat: 0, files: files.slice(0, 1) });
+    expect(p.inspect().state.player?.mix.drums?.solo).toBe(true);
   });
 
   it("FOLLOW LIVE: Live's start plays the start mark's beat of the bar at once, Live's stop stops; follow is kept through loads", async () => {

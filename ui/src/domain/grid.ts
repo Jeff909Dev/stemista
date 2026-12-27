@@ -43,3 +43,26 @@ export function makeBeatToSec(analysis: Pick<Analysis, "beats" | "firstDownbeatS
     return a + (k - i) * (b - a);
   };
 }
+
+/** The other way round: the song beat that falls `sec` seconds into source.wav. */
+export function makeSecToBeat(analysis: Pick<Analysis, "beats" | "firstDownbeatSec" | "bpm">): (sec: number) => number {
+  const beats = analysis.beats;
+  const i0 = downbeatIndex(analysis);
+  const fallback = 60 / (analysis.bpm || 120);
+  const end = beats.length - 1;
+  if (end < 1) return (sec) => (sec - analysis.firstDownbeatSec) / fallback;
+  const headStep = beats[1]! - beats[0]! || fallback;
+  const tailStep = beats[end]! - beats[end - 1]! || fallback;
+  return (sec) => {
+    if (sec <= beats[0]!) return (sec - beats[0]!) / headStep - i0;
+    if (sec >= beats[end]!) return end + (sec - beats[end]!) / tailStep - i0;
+    let lo = 0;
+    let hi = end;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (beats[mid]! <= sec) lo = mid;
+      else hi = mid;
+    }
+    return lo + (sec - beats[lo]!) / (beats[hi]! - beats[lo]!) - i0;
+  };
+}

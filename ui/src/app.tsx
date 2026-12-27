@@ -1,16 +1,14 @@
-import { useEffect } from "react";
+import { useEffect, type SyntheticEvent } from "react";
 import type { HostWindow } from "./bridge/connect";
-import { Footer } from "./components/footer";
 import { Header } from "./components/header";
 import { HoverTip } from "./components/hover-tip";
-import { SendNotice } from "./components/send-notice";
-import { SidePanel } from "./components/side-panel";
-import { SyncBar } from "./components/sync-bar";
+import { LockRow } from "./components/lock-row";
+import { SendRow } from "./components/send-row";
+import { SongsRow } from "./components/songs-row";
 import { Timeline } from "./components/timeline/timeline";
-import { TitleRow } from "./components/title-row";
 import { currentRender, songOf } from "./state/derive";
 import { peaksKey, type State } from "./state/model";
-import { AppContext, useAppConnection, useAppState, type App as AppHandle } from "./state/use-app";
+import { AppContext, useApp, useAppConnection, useAppState, type App as AppHandle } from "./state/use-app";
 
 const host = window as unknown as HostWindow;
 
@@ -19,6 +17,9 @@ export function App() {
   if (!app) return <div className="flex h-full items-center justify-center font-mono text-[11px] tracking-[0.14em] text-[var(--st-label)]">CONNECTING</div>;
   return <AppView app={app} />;
 }
+
+/** The ways out of the plug-in: near one, the loop is cut so its files are there before the press. Under the send row is the native drag strip. */
+const WAYS_OUT = "footer, [data-lane-header]";
 
 /** The screen on a running controller: the plugin's, the mock's, or a test's. */
 export function AppView({ app }: { app: AppHandle }) {
@@ -31,35 +32,34 @@ export function AppView({ app }: { app: AppHandle }) {
 }
 
 /**
- * One question on one screen, 1280 x 840: how do my stems sound against my set, and which bars do I
- * want? The header reads Live; on the left, where songs come from (LINKS, the queue, the folder); the
- * song's title and its one finding; the SYNC BAR (tempo and key, how they lock to the set); then the
- * timeline, the biggest block, with every stem; the footer sends to Live.
+ * The window, 1280 x 840, in the order a song goes through it: it comes in (the header), it is one of
+ * the songs at hand, it sits in the set's tempo and key or not, you find its bars, and it goes to Live.
+ * Every row is a lane (components/row.tsx): a name on the left, what it holds on the right, one seam
+ * between them down the whole window.
  */
 function Shell({ kind }: { kind: AppHandle["kind"] }) {
   useSpacePassthrough();
   const settled = isSettled(useAppState());
+  const { actions } = useApp();
+  const reach = (e: SyntheticEvent) => actions.reach(e.target instanceof Element && !!e.target.closest(WAYS_OUT));
   return (
     // data-settled: the screenshot harness waits for every first answer before it shoots.
-    <div data-plugin={kind} data-settled={settled} className="relative flex h-full min-h-0 flex-col overflow-hidden font-sans text-[var(--foreground)]" style={{ backgroundImage: "var(--dfx-window-grad)" }}>
+    <div data-plugin={kind} data-settled={settled} onPointerOver={reach} onFocus={reach} className="relative flex h-full min-h-0 flex-col overflow-hidden bg-black font-sans text-[var(--foreground)]">
       <Header />
-      <main className="grid min-h-0 flex-1 gap-3 p-3" style={{ gridTemplateColumns: "232px minmax(0,1fr)" }}>
-        <SidePanel />
-        <div className="flex min-h-0 min-w-0 flex-col gap-3">
-          <TitleRow />
-          <SyncBar />
-          <Timeline />
-          <SendNotice />
-        </div>
+      <main className="flex min-h-0 flex-1 flex-col">
+        <SongsRow />
+        <LockRow />
+        <Timeline />
       </main>
-      <Footer />
+      <SendRow />
     </div>
   );
 }
 
 /** Every first answer is in: the engine's, the plugin's, and the song's render and peaks. */
 function isSettled(s: State): boolean {
-  if (!s.hydrated || s.health.status === "pending" || s.live.status === "pending" || s.jobs.status === "pending" || s.settings.status === "pending" || !s.songsLoaded) return false;
+  if (!s.hydrated || s.health.status === "pending" || s.live.status === "pending" || s.jobs.status === "pending" || s.settings.status === "pending") return false;
+  if (!s.songsLoaded) return s.health.status === "failed";
   const song = songOf(s);
   if (!song) return !s.options.songId;
   const rendered = s.render.status === "failed" || (s.render.status === "done" && !!currentRender(s));

@@ -90,7 +90,7 @@ def create_app(engine: Engine) -> FastAPI:
 
     @app.post("/jobs")
     async def submit(body: JobsRequest):
-        return reply(JobsPage(jobs=await run(engine.submit, body)))
+        return reply(await run(engine.submit, body))
 
     @app.get("/jobs")
     async def jobs():

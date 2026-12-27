@@ -27,11 +27,31 @@ export const hostBpmOf = (s: State): number | null => s.host?.bpm ?? liveOf(s)?.
 
 export const targetBpmOf = (s: State, song: Song | null = songOf(s)): number | null => (song ? targetBpm(s.options.tempoTarget, hostBpmOf(s), song) : null);
 
+/**
+ * The tempo the stems are rendered at to be heard and dragged: Live's, since the player follows Live
+ * and a WAV dropped in the set lands on Live's grid. TEMPO on SONG is the send's: it sets Live to the
+ * song's tempo, and from then on the stems play at it. The song's own while Live's is not known, and in
+ * the Standalone, which has no host to follow.
+ */
+export function playBpmOf(s: State, song: Song | null = songOf(s)): number | null {
+  if (!song) return null;
+  return (s.hostless ? null : targetBpm("live", hostBpmOf(s), song)) ?? targetBpmOf(s, song);
+}
+
+/** The tempo SEND TO LIVE will set Live to, when it is not the one Live has; null when it leaves Live's alone. */
+export function setsLiveTo(s: State): number | null {
+  const song = songOf(s);
+  const host = hostBpmOf(s);
+  if (!song || s.options.tempoTarget !== "song") return null;
+  const bpm = targetBpm("song", host, song);
+  return bpm !== null && (host === null || Math.abs(bpm - host) >= 0.005) ? bpm : null;
+}
+
 /** The render the song on screen needs now, and its identity; null when something it needs is missing. */
 export function wantedRender(s: State): { song: Song; request: RenderRequest; key: string } | null {
   const song = songOf(s);
   const plan = keyPlanOf(s, song);
-  const bpm = targetBpmOf(s, song);
+  const bpm = playBpmOf(s, song);
   if (!song || !plan || bpm === null || !s.hydrated) return null;
   const request = playbackRender(song, bpm, plan, s.options);
   return { song, request, key: renderKey(song, request) };
@@ -61,9 +81,6 @@ export function startMark(s: State): number {
 /** What both ways out take: the loop drawn on the ruler with SEND LOOP, else null, the whole song. */
 export const sendRangeOf = (s: State): BeatRange | null => (s.options.sendRange === "loop" && s.options.loopRegion ? s.options.loopRegion : null);
 
-/** SEND LOOP chosen while no loop is drawn (another song came on screen): both ways out take the song, and say so. */
-export const loopMissing = (s: State): boolean => s.options.sendRange === "loop" && !s.options.loopRegion;
-
 /**
  * The clips DRAG needs with SEND LOOP: the loop cut from the render the plugin plays, for every stem of
  * it, so a lane grip drags its stem's clip whatever its send LED says (DRAG takes the LEDs that are
@@ -81,13 +98,13 @@ export const clipKey = (songId: string, r: ClipRequest): string => JSON.stringif
 
 /**
  * What the lane grips and DRAG drag now: the render's WAVs with SEND SONG, the loop's clips once they
- * are cut with SEND LOOP; or why nothing can go (no song, no render yet, the loop being cut, the cut
- * failed). The native drag starts on the mouse press, so the files must be known before it.
+ * are cut with SEND LOOP; or why nothing can go yet (no song, no render, the loop not cut or being cut,
+ * the cut failed). The native drag starts on the mouse press, so the files must be known before it.
  */
 export type DragSource =
   | { status: "ready"; files: StemFile[]; range: BeatRange | null }
   | { status: "none"; why: "song" | "render" }
-  | { status: "cutting" }
+  | { status: "uncut" | "cutting"; range: BeatRange }
   | { status: "failed"; error: EngineError };
 
 export function dragSource(s: State): DragSource {
@@ -99,9 +116,10 @@ export function dragSource(s: State): DragSource {
   if (!request) return { status: "ready", files: render.files, range: null };
   const key = clipKey(song.id, request);
   const c = s.clips;
-  if (c.status === "ready" && c.key === key) return { status: "ready", files: c.set.files, range: { startBeat: request.startBeat, endBeat: request.endBeat } };
+  const range = { startBeat: request.startBeat, endBeat: request.endBeat };
+  if (c.status === "ready" && c.key === key) return { status: "ready", files: c.set.files, range };
   if (c.status === "failed" && c.key === key) return { status: "failed", error: c.error };
-  return { status: "cutting" };
+  return { status: c.status === "cutting" && c.key === key ? "cutting" : "uncut", range };
 }
 
 /** DRAG's files: what the grips drag, of the stems the send LED keeps on; none until they are known. */
@@ -117,6 +135,18 @@ export function dragFiles(s: State): StemFile[] {
 export function audible(stem: StemId, mute: readonly StemId[], solo: readonly StemId[]): boolean {
   return !mute.includes(stem) && (solo.length === 0 || solo.includes(stem));
 }
+
+/** The solos that count for the song on screen: one on a stem it lacks waits for the songs that have it. */
+export function soloOf(s: State): StemId[] {
+  const song = songOf(s);
+  return song ? s.options.solo.filter((stem) => song.stems.some((f) => f.stem === stem)) : s.options.solo;
+}
+
+/** The stems of some song sound now, or are about to. */
+export const isSounding = (s: State): boolean => !!s.plugin?.player && s.plugin.player.status !== "stopped";
+
+/** The stems of the song on screen do. */
+export const isSoundingHere = (s: State): boolean => isSounding(s) && s.plugin?.player?.songId === s.options.songId;
 
 /** Why SEND TO LIVE cannot go now, in the button's words; null when it can. */
 export function sendBlock(s: State): string | null {

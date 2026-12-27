@@ -1,7 +1,7 @@
 import type { Song } from "@shared/engine-api";
 import { describe, expect, it } from "vitest";
-import { findingOf, freeTempoText } from "./finding";
-import { barRegion, barsLabel, drawRegion, gestureOf, hitRegion, lengthLabel, moveRegion, regionLabel, resizeRegion, snapUnit } from "./loop";
+import { freeTempoText } from "./finding";
+import { barRegion, barsLabel, doubleRegion, drawRegion, gestureOf, halveRegion, hitRegion, jumpRegion, lengthLabel, moveRegion, regionLabel, resizeRegion, snapUnit } from "./loop";
 import { bandLabelX, beatAtX, centreOn, clampView, fitView, follow, FOLLOW_QUIET_MS, initialView, pan, rulerMarks, rulerStep, songExtent, spanLabel, xOfBeat, zoomAt, zoomStep } from "./view";
 import { peakPoints, waveColumns } from "./waves";
 import { LINE_PX, pinchFactor, wheelPx, wheelStepFactor, wheelZoomFactor } from "./zoom-input";
@@ -91,8 +91,23 @@ describe("loops drawn with the mouse", () => {
     const r = { startBeat: 128, endBeat: 192 };
     expect([hitRegion(r, 128.5, 1), hitRegion(r, 191.2, 1), hitRegion(r, 160, 1), hitRegion(r, 100, 1), hitRegion(null, 128, 1)]).toEqual(["start", "end", "body", null, null]);
   });
+  it("leave a short loop's middle third to its body, so it can still be moved", () => {
+    const bar = { startBeat: 128, endBeat: 131 };
+    expect([hitRegion(bar, 128.9, 8), hitRegion(bar, 129.5, 8), hitRegion(bar, 130.2, 8), hitRegion(bar, 125, 8)]).toEqual(["start", "body", "end", "start"]);
+  });
+  it("halve, double and jump by their own length, inside the song", () => {
+    const r = { startBeat: 128, endBeat: 192 };
+    expect(halveRegion(r)).toEqual({ startBeat: 128, endBeat: 160 });
+    expect(halveRegion({ startBeat: 3, endBeat: 4 })).toBeNull();
+    expect(doubleRegion(r, E)).toEqual({ startBeat: 128, endBeat: 256 });
+    expect(doubleRegion({ startBeat: 512, endBeat: 768 }, E)).toBeNull();
+    expect([jumpRegion(r, 1, E), jumpRegion(r, -1, E)]).toEqual([{ startBeat: 192, endBeat: 256 }, { startBeat: 64, endBeat: 128 }]);
+    expect([jumpRegion({ startBeat: 0, endBeat: 16 }, -1, E), jumpRegion({ startBeat: 720, endBeat: 768 }, 1, E)]).toEqual([null, null]);
+  });
   it("tell a click from a drag, loop one bar on a double-click, and read out", () => {
     expect([gestureOf(2), gestureOf(-3.9), gestureOf(4), gestureOf(-30)]).toEqual(["click", "click", "drag", "drag"]);
+    // With a loop drawn, a shaky click does not replace it.
+    expect([gestureOf(8, true), gestureOf(-11.9, true), gestureOf(12, true)]).toEqual(["click", "click", "drag"]);
     expect(barRegion(33)).toEqual({ startBeat: 128, endBeat: 132 });
     expect(regionLabel({ startBeat: 128, endBeat: 192 })).toBe("33–48 · 16 bars");
     expect(regionLabel({ startBeat: 129, endBeat: 131 })).toBe("33.2–33.3 · 2 beats");
@@ -133,22 +148,13 @@ const song = (over: Partial<Song["analysis"]>) =>
     },
   }) as unknown as Song;
 
-describe("the finding", () => {
-  it("names the engine's free-tempo bars: an intro, an outro, the middle, or several", () => {
+describe("free-tempo bars", () => {
+  it("are named as an intro, an outro, the middle, or several", () => {
     expect(freeTempoText(song({ bars: 220, freeBars: [[1, 21]] }))).toBe("Free-tempo intro, bars 1–21: the grid follows it");
     expect(freeTempoText(song({ bars: 220, freeBars: [[194, 220]] }))).toBe("Free-tempo outro, bars 194–220: the grid follows it");
     expect(freeTempoText(song({ bars: 220, freeBars: [[90, 98]] }))).toBe("Free tempo in bars 90–98: the grid follows it");
     expect(freeTempoText(song({ bars: 220, freeBars: [[1, 21], [194, 220]] }))).toBe("Free tempo in bars 1–21 and 194–220: the grid follows them");
     expect(freeTempoText(song({}))).toBeNull();
-  });
-  it("says the first thing to act on", () => {
-    const check = { bar: 64, unlockedMs: [30, 34, 35, 33], lockedMs: [0.4, 0.6, 0.2, 0.5], maxLockedMs: 0.6 };
-    const base = { check, renderFailed: null, rendering: false, tempoTarget: "live" as const };
-    expect(findingOf({ ...base, song: song({}) })).toEqual({ text: "Locked to Live · worst beat 0.6 ms", tone: "ok" });
-    expect(findingOf({ ...base, song: song({ key: { confidence: "low", override: null } as never }) }).text).toBe("Key confidence LOW: check it");
-    expect(findingOf({ ...base, check: { ...check, maxLockedMs: 8 }, song: song({}) }).tone).toBe("bad");
-    expect(findingOf({ ...base, renderFailed: "disk full", song: song({}) })).toEqual({ text: "Render failed: disk full", tone: "bad" });
-    expect(findingOf({ ...base, check: null, rendering: true, song: song({}) }).text).toBe("Rendering on the grid…");
   });
 });
 

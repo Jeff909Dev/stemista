@@ -58,7 +58,7 @@ export function HoverTip() {
       ref={box}
       role="tooltip"
       className="pointer-events-none fixed z-50 max-w-[300px] rounded-[var(--stp-radius-sm)] border border-[var(--border)] px-2 py-1 text-[11px] leading-[1.35] text-[var(--foreground)]"
-      style={{ left: place?.left ?? -9999, top: place?.top ?? -9999, background: "var(--surface-2)", boxShadow: "0 4px 14px rgba(0,0,0,.5)" }}
+      style={{ left: place?.left ?? -9999, top: place?.top ?? -9999, background: "var(--surface-2)", boxShadow: "var(--float)" }}
     >
       {tip.text}
     </div>

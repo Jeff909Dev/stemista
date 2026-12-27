@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from stemista_engine import audio
+from stemista_engine.links import Link
 from stemista_engine.pipeline import fit_stems, lag
 from stemista_engine.providers.base import Control
 from stemista_engine.providers.real import BEAT_CHECKPOINT, MODEL_FILES, RealProvider, _yt_error
@@ -76,6 +77,45 @@ def test_youtube_errors_are_clear():
     assert _yt_error("ERROR: Join this channel to get access to members-only content").message.endswith("members only")
     weird = _yt_error("ERROR: something new")
     assert weird.status == 502 and weird.fix
+
+
+def test_a_playlist_that_fails_is_never_called_a_video():
+    """What YouTube answers through yt-dlp for a wrong or private playlist, a mix, and an id it does not take."""
+    said = "ERROR: [youtube:tab] PLx: YouTube said: "
+    gone = _yt_error(said + "The playlist does not exist.", "playlist")
+    assert (gone.message, gone.status) == ("This playlist is private or does not exist", 422)
+    assert "public or unlisted" in gone.fix
+    mix = _yt_error(said + "This playlist type is unviewable.", "playlist")
+    assert "mix" in mix.message and mix.status == 422
+    bad = _yt_error("ERROR: [youtube:tab] PLx: Unable to download API page: HTTP Error 400: Bad Request (caused by "
+                    "<HTTPError 400: Bad Request>)", "playlist")
+    assert bad.message == "This playlist is private or does not exist"
+    offline = _yt_error("ERROR: [youtube:tab] PLx: Unable to download API page: <urlopen error [Errno 8] nodename nor "
+                        "servname provided, or not known>", "playlist")
+    assert "no connection" in offline.message and offline.status == 503
+    assert "video" not in (gone.message + gone.fix + bad.message + bad.fix)
+
+
+@pytest.mark.parametrize("total, count, taken, left", [(3, 3, 3, 0), (50, 50, 50, 0), (51, 1781, 50, 1731), (51, None, 50, 1)])
+def test_a_playlist_gives_its_first_videos_and_what_it_left_out(monkeypatch, total, count, taken, left):
+    asked = {}
+
+    class Ydl:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def extract_info(self, url, download):
+            return {"playlist_count": count, "entries": ({"id": f"video{i:06d}", "title": f"Song {i}"} for i in range(total))}
+
+    provider = RealProvider()
+    monkeypatch.setattr(provider, "_ydl", lambda extra: asked.update(extra) or Ydl())
+    videos, left_out = provider.expand(Link("playlist", "PLabcdefghij1234"), 50)
+    assert (len(videos), left_out) == (taken, left)
+    assert videos[0] == ("https://www.youtube.com/watch?v=video000000", "Song 0")
+    assert asked["playlistend"] == 51  # never the whole of a channel's uploads
 
 
 def test_models_health_names_what_the_first_job_downloads(tmp_path):

@@ -10,6 +10,7 @@ import type {
   Health,
   Job,
   JobDetail,
+  JobsAdded,
   Key,
   KeyResult,
   KeyVote,
@@ -73,6 +74,8 @@ export const parseJob = object<Job>({
 });
 
 export const parseJobs = object<{ jobs: Job[] }>({ jobs: array(parseJob) });
+/** An engine from before the playlists' limit says nothing of it: nothing stayed out. */
+export const parseJobsAdded = object<JobsAdded>({ jobs: array(parseJob), leftOut: withDefault(integer, 0) });
 
 export const parseStemFile = object<StemFile>({ stem: parseStem, file: string });
 

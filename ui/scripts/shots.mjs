@@ -2,11 +2,11 @@
  * Screenshot harness: drives the built app (ui/dist) on the mock plugin in headless Chromium (never a
  * window) at the plugin's 1280 x 840 and deviceScaleFactor 2, and writes ui/shots/*.png with an audit
  * of each in ui/shots/report.json. Every scene of src/bridge/mock/scenes.ts is shot, plus the states a
- * producer reaches from them: a send on its way, sent, failed; the menus and popovers; the timeline
- * zoomed in to 2 bars and out to the whole song, and zoomed with the plain wheel; a loop drawn with
- * the mouse; SEND LOOP with its clips cut, sent; FOLLOW LIVE off. Every shot checks that the send bar
- * and the stems' toolbar hold all their controls inside 1280 px. Exits 1 on a console error or a
- * failed check.
+ * producer reaches from them: a send on its way, sent, failed; the popovers and the list of songs; the
+ * timeline zoomed in to 2 bars and out to the whole song, and with the plain wheel; loops drawn with
+ * the mouse; the song or its loop sent; FOLLOW LIVE off; muted, soloed and left-out stems; a failed
+ * render. Every shot checks that each row holds all its controls and that the rows' heads and bodies
+ * share one left edge. Exits 1 on a console error or a failed check.
  */
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -35,6 +35,7 @@ const check = (name, ok, detail = "") => {
 
 const newPage = async () => {
   const page = await browser.newPage({ viewport: VIEWPORT, deviceScaleFactor: 2, timezoneId: "Europe/Madrid", reducedMotion: "reduce" });
+  page.setDefaultTimeout(5000);
   page.on("console", (msg) => msg.type() === "error" && consoleErrors.push(msg.text()));
   page.on("pageerror", (err) => consoleErrors.push(String(err)));
   return page;
@@ -44,7 +45,7 @@ const newPage = async () => {
 const open = async (scene, extra = "") => {
   const page = await newPage();
   await page.goto(`${baseUrl}?scene=${scene}&freeze=1&latency=0${extra}`);
-  await page.waitForSelector("[data-settled=true]", { timeout: 10_000 });
+  await page.waitForSelector("[data-settled=true]", { timeout: 5000 });
   await page.evaluate(() => document.fonts.ready);
   return page;
 };
@@ -66,22 +67,38 @@ const shoot = async (page, name, { expectAmber, keepFocus = false } = {}) => {
   check(`${name}: no platform scrollbar`, audit.scrollbars.length === 0, audit.scrollbars.join("; "));
   check(`${name}: disabled is a colour, never opacity`, audit.dimmed.length === 0, audit.dimmed.join("; "));
   check(`${name}: every control has a name`, audit.unnamed.length === 0, audit.unnamed.join("; "));
-  check(`${name}: the send message covers no control`, audit.covered.length === 0, audit.covered.join("; "));
-  // The send bar and the stems' toolbar: every control inside its row, none past the row's edge or the window's.
+  check(`${name}: a message covers no control`, audit.covered.length === 0, audit.covered.join("; "));
+  check(`${name}: no text under 10 px`, audit.minFont >= 10, String(audit.minFont));
+  // Every row holds its controls, and every row's body starts where the lanes' waves do.
   const spill = await page.evaluate(() => {
-    const rows = [document.querySelector("footer"), document.querySelector("section[aria-label=Stems] > div")].filter(Boolean);
     const out = [];
+    const rows = [...document.querySelectorAll("header, footer, main > section[aria-label=Queue], main > section[aria-label=Sync], [data-lane-header]")];
     for (const row of rows) {
       const r = row.getBoundingClientRect();
-      for (const el of row.querySelectorAll("button, [role=radiogroup], span, label")) {
+      const what = row.getAttribute("aria-label") ?? row.getAttribute("data-lane-header") ?? row.tagName.toLowerCase();
+      for (const el of row.querySelectorAll("button, [role=radiogroup], span, h1, h2")) {
+        // The songs' row scrolls: what is past its edge is one wheel away.
+        if (el.closest("[role=dialog], ul") || el.classList.contains("sr-only")) continue;
         const b = el.getBoundingClientRect();
         if (b.width === 0) continue;
-        if (b.left < r.left - 0.5 || b.right > Math.min(r.right, innerWidth) + 0.5 || b.top < r.top - 0.5 || b.bottom > r.bottom + 0.5) out.push(`${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 30)}" ${Math.round(b.left)}-${Math.round(b.right)} in ${Math.round(r.left)}-${Math.round(r.right)}`);
+        if (b.left < r.left - 0.5 || b.right > r.right + 0.5 || b.top < r.top - 0.5 || b.bottom > r.bottom + 0.5) out.push(`${what}: ${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 30)}" ${Math.round(b.left)}-${Math.round(b.right)} in ${Math.round(r.left)}-${Math.round(r.right)}`);
       }
+      // No two controls of a row share a pixel (a lane's head is one drag button under its controls).
+      const controls = [...row.querySelectorAll("button, [role=radiogroup]")].filter((el) => !el.closest("ul, [role=dialog]") && !(el.parentElement?.closest("[role=radiogroup]")) && !/^Drag [A-Z]+ to Live/.test(el.getAttribute("aria-label") ?? ""));
+      const boxes = controls.map((el) => ({ name: el.getAttribute("aria-label") || el.textContent, b: el.getBoundingClientRect() })).filter((c) => c.b.width > 0);
+      boxes.forEach((c, i) => boxes.slice(i + 1).forEach((d) => c.b.left < d.b.right - 0.5 && d.b.left < c.b.right - 0.5 && c.b.top < d.b.bottom - 0.5 && d.b.top < c.b.bottom - 0.5 && out.push(`${what}: "${c.name}" over "${d.name}"`)));
     }
     return out;
   });
-  check(`${name}: the send bar and the stems' toolbar fit in 1280 px`, spill.length === 0, spill.slice(0, 4).join("; "));
+  check(`${name}: every row holds its controls, none over another`, spill.length === 0, spill.slice(0, 4).join("; "));
+  const over = await page.evaluate(() => {
+    const panel = document.querySelector("[role=dialog]")?.getBoundingClientRect();
+    const row = document.querySelector("[aria-haspopup=dialog][aria-expanded=true]")?.closest("[data-row]")?.getBoundingClientRect();
+    return panel && row ? Math.round(Math.min(panel.bottom, row.bottom) - Math.max(panel.top, row.top)) : null;
+  });
+  check(`${name}: a popover opens clear of its row`, over === null || over <= 0, String(over));
+  const bodies = await page.evaluate(() => [...document.querySelectorAll("[data-row-body], [data-overview], [data-timeline-surface], [data-lane]")].map((el) => Math.round(el.getBoundingClientRect().left)));
+  check(`${name}: every row's body starts at one x`, new Set(bodies).size === 1, bodies.join(", "));
   const cutNumbers = await page.evaluate(() => {
     const ruler = document.querySelector("[data-timeline-surface]")?.getBoundingClientRect();
     return ruler ? [...document.querySelectorAll("[data-bar-number]")].filter((n) => n.getBoundingClientRect().right > ruler.right + 0.5).map((n) => n.textContent) : [];
@@ -104,50 +121,34 @@ const playheadAt = (page) =>
     const w = lanes.getBoundingClientRect();
     return Math.round(((l.left - w.left) / w.width) * 1000) / 10;
   });
-/** Each block's height on screen: the redesign's one rule is that the timeline is the biggest. */
+/** Each row's height on screen: the lanes must stay the biggest block by far. */
 const blocks = (page) =>
   page.evaluate(() => {
     const h = (sel) => Math.round(document.querySelector(sel)?.getBoundingClientRect().height ?? 0);
-    const lane = document.querySelector("[data-lane]")?.getBoundingClientRect();
-    return { header: h("header"), title: h("[data-title-row]"), sync: h("section[aria-label=Sync]"), timeline: h("section[aria-label=Stems]"), lane: Math.round(lane?.height ?? 0), footer: h("footer"), queue: h("section[aria-label=Queue]") };
+    const lanes = [...document.querySelectorAll("[data-lane]")].map((l) => l.getBoundingClientRect());
+    return { header: h("header"), songs: h("section[aria-label=Queue]"), lock: h("section[aria-label=Sync]"), overview: h("[data-overview]"), lane: Math.round(lanes[0]?.height ?? 0), lanes: Math.round(lanes.reduce((a, l) => a + l.height, 0)), send: h("footer") };
   });
+const span = (page) => page.evaluate(() => document.querySelector("#timeline-lanes")?.getAttribute("data-span"));
+const lock = (page) => text(page, "section[aria-label=Sync]");
+const dragName = (page) => page.getByRole("button", { name: /^Drag to Live/ }).getAttribute("aria-label");
+const waitDrag = (page, words) => page.waitForFunction((w) => [...document.querySelectorAll("footer button")].some((b) => b.getAttribute("aria-label") === `Drag to Live: ${w}`), words);
+const notice = (page) => text(page, "[role=status][aria-live]");
+const chosen = (page, role, name) => page.getByRole(role, { name }).getAttribute(role === "radio" ? "aria-checked" : "aria-pressed");
 {
   const page = await open("ready");
+  await waitDrag(page, "4 WAV · 16 BARS");
   const header = await text(page, "header");
-  check("ready: Live's readout reads 124.00 BPM, C MIN 5A, 39.2.3", /124\.00 BPM/.test(header) && /C MIN 5A/.test(header) && /39\.2\.3/.test(header), header);
-  const stems = await text(page, "section[aria-label=Stems]");
-  check("ready: the stems play in sync, LOOP reads 33–48 · 16 bars, 24 bars on screen, FOLLOW LIVE on", /IN SYNC/.test(stems) && /33–48 · 16 bars/.test(stems) && /24 bars/.test(stems) && (await byName(page, "button", "Follow Live's play and stop").getAttribute("aria-pressed")) === "true", stems.slice(0, 160));
-  const footer = await text(page, "footer");
-  check("ready: the send bar reads TO, START, AS, SEND SONG, DRAG 4 WAV · 192 BARS and SEND TO LIVE 4 STEMS · ARRANGEMENT · BAR 1", /TO ARRANGEMENT SESSION START AFTER LAST BAR 1 PLAYHEAD AS PRINT WARP/.test(footer) && /SEND SONG LOOP 33–48 DRAG 4 WAV · 192 BARS/.test(footer) && /SEND TO LIVE 4 STEMS · ARRANGEMENT · BAR 1/.test(footer), footer);
-  const bar = await page.evaluate(() => {
-    const box = (sel) => document.querySelector(sel)?.getBoundingClientRect();
-    const footer = box("footer");
-    const to = box("[role=radiogroup][aria-label='Send to']");
-    const as = box("[role=radiogroup][aria-label='Send method']");
-    const range = box("[role=radiogroup][aria-label='What DRAG and SEND TO LIVE take']");
-    const drag = document.querySelector("[data-drag-sub]")?.closest("button")?.getBoundingClientRect();
-    const send = document.querySelector("[data-send-sub]")?.closest("button")?.getBoundingClientRect();
-    return { height: Math.round(footer.height), leftX: [Math.round(to.left), Math.round(as.left)], rowTops: [Math.round(to.top), Math.round(range.top)], tileTops: [Math.round(drag.top), Math.round(send.top)], span: [Math.round(range.left), Math.round(drag.left), Math.round(range.right), Math.round(send.right)] };
-  });
-  check("ready: the send bar is at most 84 px; TO and AS start at one x; SEND spans DRAG to SEND TO LIVE; rows line up", bar.height <= 84 && bar.leftX[0] === bar.leftX[1] && bar.rowTops[0] === bar.rowTops[1] && bar.tileTops[0] === bar.tileTops[1] && bar.span[2] === bar.span[3] && bar.span[0] > bar.span[1] - 60, JSON.stringify(bar));
+  check("ready: Live is there, at 39.2.3", /LIVE 39\.2\.3/.test(header), header);
+  check("ready: the lock row reads LOCKED, TEMPO 123.62 to 124.00 and KEY A MIN to C MIN, +3 st", /LOCKED GRID ±0\.\d ms/.test(await lock(page)) && /123\.62/.test(await lock(page)) && /124\.00/.test(await lock(page)) && /A MIN/.test(await lock(page)) && /C MIN/.test(await lock(page)) && /\+3 st/.test(await lock(page)), await lock(page));
+  check("ready: the stems play, LOOP is on bars 33–48, FOLLOW LIVE is on", (await byName(page, "button", "Stop stems").count()) === 1 && (await chosen(page, "button", "Loop 33–48 · 16 bars")) === "true" && (await chosen(page, "button", "Follow Live's play and stop")) === "true");
+  check("ready: the loop is what goes", (await chosen(page, "radio", "Loop, bars 33–48")) === "true" && (await page.getByRole("button", { name: "Send to Live: 5 TRACKS · BARS 33–48 · ARRANGEMENT · BAR 1" }).count()) === 1);
   const head = await playheadAt(page);
   check("ready: the playhead is at song beat 153.6, 43.3 % into the view of bars 29-52", head !== null && Math.abs(head - 43.3) < 0.6, String(head));
-  const sync = await text(page, "section[aria-label=Sync]");
-  check("ready: the sync bar reads TEMPO 123.62 → 124.00 and KEY A MIN 8A HIGH 0.93 → C MIN 5A, LOCKED within a millisecond", /123\.62/.test(sync) && /124\.00/.test(sync) && /A MIN 8A HIGH 0\.93/.test(sync) && /C MIN 5A/.test(sync) && /LOCKED 0\.\d ms/.test(sync), sync.slice(0, 220));
-  check("ready: the title row's finding: locked to Live; no PLAYS AT (the sync bar's teal targets say it)", /Locked to Live · worst beat 0\.\d ms/.test(await text(page, "main")) && !/PLAYS AT/.test(await text(page, "main")));
   check("ready: the loop has a solid handle at each edge on the ruler", (await page.locator("[data-loop-handle]").count()) === 2);
-  const queue = await page.evaluate(() => {
-    const panel = document.querySelector("section[aria-label=Queue]").getBoundingClientRect();
-    const main = document.querySelector("main").getBoundingClientRect();
-    const folder = [...document.querySelectorAll("section[aria-label=Queue] button")].find((b) => b.textContent === "REVEAL").getBoundingClientRect();
-    return { panelBottom: Math.round(panel.bottom), mainBottom: Math.round(main.bottom), folderBottom: Math.round(folder.bottom) };
-  });
-  check("ready: the queue panel runs the column's full height, the folder row at its bottom", queue.mainBottom - queue.panelBottom === 12 && queue.panelBottom - queue.folderBottom <= 16, JSON.stringify(queue));
   const b = await blocks(page);
   report.blocks = b;
-  // The sync bar's two readouts (TEMPO and KEY, 20 px values under their names) take 20 px from the lanes.
-  check("ready: the timeline is the biggest block, the lanes about 90 px", b.timeline > 2 * (b.sync + b.title) && b.lane >= 84 && b.lane <= 110, JSON.stringify(b));
-  // Amber: the mark, Live's play dot (the header, unchanged), the song on screen's queue row, the playhead over the lanes and on the overview, SEND TO LIVE.
+  check("ready: the lanes take more than half the window, about 129 px each; the send row under 60", b.lanes > 440 && b.lane >= 124 && b.lane <= 136 && b.send <= 60, JSON.stringify(b));
+  // Amber: the mark, the playhead over the lanes and on the overview, SEND's name, its spine, SEND TO LIVE.
   await shoot(page, "01-ready", { expectAmber: 6 });
   const loop = page.getByRole("button", { name: /^Loop 33–48/ });
   await loop.click();
@@ -158,52 +159,56 @@ const blocks = (page) =>
 }
 
 const SCENE_SHOTS = [
-  ["02-first-run", "first-run", async (page) => check("first-run: no song yet, the queue explains", /No song yet/.test(await text(page, "main")) && /Each link becomes a row here/.test(await text(page, "section[aria-label=Queue]")))],
-  ["03-processing", "processing", async (page) => check("processing: download, split and analysis rows with their stages", /DOWNLOAD SPLIT ANALYZE/.test(await text(page, "section[aria-label=Queue]")))],
-  ["04-failed", "failed", async (page) => check("failed: four RETRY buttons", (await page.getByRole("button", { name: /^Retry / }).count()) === 4)],
+  ["02-first-run", "first-run", async (page) => check("first-run: one way in, the link", (await page.getByRole("button", { name: "Paste a YouTube link" }).count()) === 1 && /NO SONG/.test(await text(page, "footer")))],
+  ["03-processing", "processing", async (page) => check("processing: each song on its way says its stage", /DOWNLOAD/.test(await text(page, "ul[aria-label=Jobs]")) && /MODEL 577 \/ 913 MB/.test(await text(page, "ul[aria-label=Jobs]")) && /ANALYZE/.test(await text(page, "ul[aria-label=Jobs]")) && /QUEUED #2/.test(await text(page, "ul[aria-label=Jobs]")))],
+  ["04-failed", "failed", async (page) => check("failed: four songs to retry", (await page.getByRole("button", { name: /^Retry / }).count()) === 4)],
   [
     "05-six-stems",
     "six-stems",
     async (page) => {
       const b = await blocks(page);
-      check("six-stems: six lanes of about 62 px, GUITAR off for sending: DRAG 5 WAV, SEND 5 STEMS", (await page.locator("[data-lane]").count()) === 6 && b.lane >= 56 && b.lane <= 72 && /DRAG 5 WAV · \d+ BARS/.test(await text(page, "footer")) && /5 STEMS · /.test(await text(page, "footer")), JSON.stringify(b));
+      check("six-stems: six lanes of about 85 px, GUITAR stays: DRAG 5 WAV, 6 TRACKS with the full mix", (await page.locator("[data-lane]").count()) === 6 && b.lane >= 80 && b.lane <= 90 && /5 WAV · \d+ BARS/.test(await dragName(page)) && (await page.getByRole("button", { name: /^Send to Live: 6 TRACKS/ }).count()) === 1, JSON.stringify(b));
     },
   ],
   [
     "06-bridge-missing",
     "bridge-missing",
     async (page) => {
-      check("bridge-missing: the key row plays in the key picked by hand", /MY KEY D MIN/.test(await text(page, "section[aria-label=Sync]")));
-      check("bridge-missing: SEND TO LIVE is off and says why", await page.getByRole("button", { name: /^Send to Live/ }).isDisabled());
+      check("bridge-missing: the stems play in the key picked by hand", (await chosen(page, "radio", "Your key, D MIN: change")) === "true" && /D MIN/.test(await lock(page)));
+      check("bridge-missing: SEND's button is the way to put the bridge right", (await page.getByRole("button", { name: "Send to Live needs the bridge: connect bridge" }).isEnabled()) && /CONNECT BRIDGE/.test(await text(page, "footer")));
     },
   ],
-  [
-    "07-low-confidence",
-    "low-confidence",
-    async (page) => {
-      check("low-confidence: LOW 0.68 on the key, and the finding says so", /LOW 0\.68/.test(await text(page, "section[aria-label=Sync]")) && /Key confidence LOW: check it/.test(await text(page, "main")));
-    },
-  ],
+  ["07-low-confidence", "low-confidence", async (page) => check("low-confidence: LOW 0.68 beside the key", /LOW 0\.68/.test(await lock(page)))],
   [
     "08-free-tempo",
     "free-tempo",
     async (page) => {
-      check("free-tempo: the finding names the FREE bars, the overview marks them, drift describes the rest", /Free tempo in bars 1–21 and 194–220: the grid follows them/.test(await text(page, "main")) && (await page.locator("[data-free-bars]").count()) === 2 && /outside FREE/.test(await text(page, "section[aria-label=Stems]")));
-      check("free-tempo: the song opens on 32 bars from bar 22, the first after the FREE intro", /32 bars/.test(await text(page, "section[aria-label=Stems]")) && /START 22\.1/.test(await text(page, "section[aria-label=Stems]")), (await text(page, "section[aria-label=Stems]")).slice(0, 200));
+      check("free-tempo: the overview marks both FREE stretches", (await page.locator("[data-free-bars]").count()) === 2);
+      const start = await page.evaluate(() => document.querySelector("[data-timeline-surface]")?.getAttribute("data-start"));
+      check("free-tempo: the song opens on 32 bars from bar 22, the first after the FREE intro", (await span(page)) === "32 bars" && start === "84", `${await span(page)} from beat ${start}`);
     },
   ],
-  ["09-stopped", "stopped", async (page) => check("stopped: STOPPED and PLAY", /STOPPED/.test(await text(page, "section[aria-label=Stems]")) && (await byName(page, "button", "Play stems in sync with Live").count()) === 1)],
+  ["09-stopped", "stopped", async (page) => check("stopped: PLAY", (await byName(page, "button", "Play stems in sync with Live").count()) === 1)],
 ];
-for (const [name, scene, verify] of SCENE_SHOTS) {
-  const page = await open(scene);
-  await verify(page);
-  await shoot(page, name);
-  await page.close();
-}
 
 // --- what a producer reaches from a scene ---------------------------------------------------------
 /** The lanes' box, for mouse gestures on the timeline. */
 const lanesBox = async (page) => ({ box: await page.locator("[data-timeline-surface]").boundingBox() });
+/** A drag on a lane between two beats of the view of bars 29 to 52. */
+const drawLoop = async (page, ...beats) => {
+  const { box } = await lanesBox(page);
+  const x = (beat) => box.x + ((beat - 112) / 96) * box.width;
+  await page.mouse.move(x(beats[0]), box.y + 120);
+  await page.mouse.down();
+  for (const beat of beats.slice(1)) await page.mouse.move(x(beat), box.y + 120);
+  await page.mouse.up();
+};
+const dialogWords = async (page) => {
+  await page.locator("[role=dialog]").waitFor({ state: "visible" });
+  // textContent: innerText leaves out what is still fading in.
+  return page.evaluate(() => document.querySelector("[role=dialog]")?.textContent.replace(/\s+/g, " ") ?? "");
+};
+const popover = { keepFocus: true };
 const STEPS = [
   [
     "10-sending",
@@ -219,71 +224,70 @@ const STEPS = [
     "send-error",
     async (page) => {
       await page.getByRole("button", { name: /^Send to Live/ }).click();
-      await page.getByText("SEND FAILED").waitFor();
-      check("send-error: the error and its fix show", /Arrangement Record is on/.test(await text(page, "[role=status][aria-live]")));
+      await page.getByText("NOT SENT").waitFor();
+      check("send-error: the error and its fix show", /Arrangement Record is on.*Turn Arrangement Record off/.test(await notice(page)), await notice(page));
     },
   ],
   [
-    "12-sent",
+    "12-sent-song",
     "ready",
     async (page) => {
+      await byName(page, "radio", "SONG").click();
+      check("the song goes: DRAG 4 WAV · 192 BARS", (await dragName(page)) === "Drag to Live: 4 WAV · 192 BARS");
       await page.getByRole("button", { name: /^Send to Live/ }).click();
-      await page.getByText("SENT TO LIVE").waitFor();
-      check("sent: 5 tracks (4 stems and the full mix), song bar 1 at Live bar 2 after the pickup bar", /5 tracks, 5 clips · song bar 1 at Live bar 2/.test(await text(page, "[role=status][aria-live]")));
+      await page.getByText("SENT", { exact: true }).waitFor();
+      check("sent: 5 tracks (4 stems and the full mix), song bar 1 at Live bar 2 after the pickup bar", /5 tracks, 5 clips · song bar 1 at Live bar 2, after its pickup/.test(await notice(page)), await notice(page));
     },
   ],
   [
-    "13-model-menu",
+    "13-sent-loop",
     "ready",
     async (page) => {
-      await page.getByRole("button", { name: /^Separation model/ }).click();
-      await page.waitForSelector("[role=listbox]");
+      await waitDrag(page, "4 WAV · 16 BARS");
+      await page.getByRole("button", { name: /^Send to Live/ }).click();
+      await page.getByText("SENT", { exact: true }).waitFor();
+      check("sent-loop: 5 tracks, 5 clips · bars 33–48 at Live bar 1", /5 tracks, 5 clips · bars 33–48 at Live bar 1/.test(await notice(page)), await notice(page));
     },
-    { keepFocus: true },
   ],
   [
-    "14-key-popover",
+    "14-song-key",
     "ready",
     async (page) => {
       await page.getByRole("button", { name: /^Song key/ }).click();
-      await page.locator("[role=dialog]").waitFor({ state: "visible" });
-      // textContent: innerText leaves out what is still fading in.
-      const words = await page.evaluate(() => document.querySelector("[role=dialog]")?.textContent.replace(/\s+/g, " ") ?? "");
+      const words = await dialogWords(page);
       const keys = await page.locator("[role=dialog] button[aria-pressed]").count();
-      check("the key popover: the second opinion, the votes and the picker", /Also C MAJ/.test(words) && /3\/3 STEMS AGREE/.test(words) && keys === 24, `${keys} keys | ${words.slice(0, 160)}`);
+      check("the song's key: what was found, the second opinion, each stem's vote and the 24 keys", /Found A MIN, maybe C MAJ/.test(words) && /HIGH 0\.93/.test(words) && keys === 24, `${keys} keys | ${words.slice(0, 160)}`);
     },
-    { keepFocus: true },
+    popover,
   ],
   [
     "15-grid-check",
     "ready",
     async (page) => {
       await page.getByRole("button", { name: /^Grid check/ }).click();
-      await page.locator("[role=dialog]").waitFor({ state: "visible" });
-      const words = await page.evaluate(() => document.querySelector("[role=dialog]")?.textContent.replace(/\s+/g, " ") ?? "");
-      check("the grid check popover: the worst bar, unlocked and locked, the confidence", /GRID CHECK · BAR 64/.test(words) && /UNLOCKED/.test(words) && /GRID CONFIDENCE/.test(words), words.slice(0, 160));
+      const words = await dialogWords(page);
+      check("the grid check: the worst bar before and after the lock, the song's tempo, the confidence", /Worst bar, 64/.test(words) && /LOCKED/.test(words) && /tempo, bar by bar/.test(words) && /GRID CONFIDENCE/.test(words), words.slice(0, 160));
     },
-    { keepFocus: true },
+    popover,
   ],
   [
     "16-bridge-help",
     "bridge-missing",
     async (page) => {
       await page.getByRole("button", { name: /^Bridge:/ }).click();
-      await page.locator("[role=dialog]").waitFor({ state: "visible" });
-      const words = await page.evaluate(() => document.querySelector("[role=dialog]")?.textContent.replace(/\s+/g, " ") ?? "");
+      const words = await dialogWords(page);
       check("bridge-missing: the bridge's help says the fix", /Control Surface/.test(words), words.slice(0, 160));
     },
-    { keepFocus: true },
+    popover,
   ],
   [
     "17-pick-key",
-    "bridge-missing",
+    "ready",
     async (page) => {
-      await page.getByRole("radio", { name: /^Your key/ }).click();
-      await page.waitForSelector("[role=dialog]");
+      await page.getByRole("radio", { name: "Pick the key to play in" }).click();
+      check("PICK: 24 keys to play in", (await page.locator("[role=dialog] button[aria-pressed]").count()) === 24);
     },
-    { keepFocus: true },
+    popover,
   ],
   [
     "18-links-error",
@@ -292,6 +296,15 @@ const STEPS = [
       await page.getByRole("textbox", { name: "LINKS" }).fill("not a link");
       await page.keyboard.press("Enter");
       await page.getByRole("alert").waitFor();
+    },
+  ],
+  [
+    "35-long-playlist",
+    "first-run",
+    async (page) => {
+      await page.getByRole("textbox", { name: "LINKS" }).fill("https://www.youtube.com/playlist?list=PLlong_00120");
+      await page.keyboard.press("Enter");
+      await page.getByText("Only the playlist's first 50 songs were added: 70 stay out.").waitFor();
     },
   ],
   [
@@ -306,9 +319,9 @@ const STEPS = [
       await page.keyboard.down("Control");
       for (const dy of [-200, -200, -200, -81.1]) await page.mouse.wheel(0, dy);
       await page.keyboard.up("Control");
-      await page.waitForFunction(() => document.querySelector("[data-span]")?.textContent === "2 bars");
+      await page.waitForFunction(() => document.querySelector("#timeline-lanes")?.getAttribute("data-span") === "2 bars");
       const ruler = await text(page, "[data-timeline-surface]");
-      check("zoomed in to 2 bars around bar 41: beat ticks on the ruler, bars 40 to 42 numbered", /2 bars/.test(await text(page, "section[aria-label=Stems]")) && /40/.test(ruler) && /41/.test(ruler), ruler);
+      check("zoomed in to 2 bars around bar 41: bars 40 and 41 numbered", /40/.test(ruler) && /41/.test(ruler), ruler);
     },
   ],
   [
@@ -316,24 +329,18 @@ const STEPS = [
     "ready",
     async (page) => {
       await page.getByRole("button", { name: "Fit the whole song" }).click();
-      await page.waitForFunction(() => document.querySelector("[data-span]")?.textContent === "193 bars");
-      check("FIT: the whole song on screen, the ruler numbered every 16 bars", /193 bars/.test(await text(page, "section[aria-label=Stems]")) && /113/.test(await text(page, "[data-timeline-surface]")));
+      await page.waitForFunction(() => document.querySelector("#timeline-lanes")?.getAttribute("data-span") === "193 bars");
+      check("FIT: the whole song on screen, the ruler numbered every 16 bars", /113/.test(await text(page, "[data-timeline-surface]")));
     },
   ],
   [
     "21-loop-drawn",
     "stopped",
     async (page) => {
-      // A drag on a lane from inside bar 41 to inside bar 44: a new loop of bars 41 to 44. (On the
-      // ruler, a press inside the loop there would move it.)
-      const { box } = await lanesBox(page);
-      const x = (beat) => box.x + ((beat - 112) / 96) * box.width;
-      await page.mouse.move(x(161), box.y + 120);
-      await page.mouse.down();
-      for (const beat of [164, 168, 172, 174.5]) await page.mouse.move(x(beat), box.y + 120);
-      await page.mouse.up();
-      await page.waitForFunction(() => /41–44 · 4 bars/.test(document.querySelector("[data-loop-readout]")?.textContent ?? ""));
-      check("a loop drawn on the ruler: bars 41 to 44, LOOP on", /41–44 · 4 bars/.test(await text(page, "section[aria-label=Stems]")) && (await page.getByRole("button", { name: /^Loop 41–44/ }).getAttribute("aria-pressed")) === "true");
+      // From inside bar 41 to inside bar 44: a new loop of bars 41 to 44. (On the ruler, a press inside the loop there would move it.)
+      await drawLoop(page, 161, 164, 168, 172, 174.5);
+      await waitDrag(page, "4 WAV · 4 BARS");
+      check("a loop drawn on a lane: bars 41 to 44, LOOP on, and it is what goes", (await chosen(page, "button", "Loop 41–44 · 4 bars")) === "true" && (await chosen(page, "radio", "Loop, bars 41–44")) === "true");
     },
   ],
   [
@@ -341,8 +348,8 @@ const STEPS = [
     "free-tempo",
     async (page) => {
       await page.getByRole("button", { name: "Fit the whole song" }).click();
-      await page.waitForFunction(() => document.querySelector("[data-span]")?.textContent === "221 bars");
-      check("free-tempo at FIT: the FREE bars hatched on the ruler too, the tempo scaled to the rest", (await page.locator("[data-free-ruler]").count()) === 2 && (await page.locator("[data-free-bars]").count()) === 2);
+      await page.waitForFunction(() => document.querySelector("#timeline-lanes")?.getAttribute("data-span") === "221 bars");
+      check("free-tempo at FIT: the FREE bars hatched on the ruler too", (await page.locator("[data-free-ruler]").count()) === 2 && (await page.locator("[data-free-bars]").count()) === 2);
       // "FREE" inside each band, on the ruler and on the overview, clear of the ruler's bar numbers.
       const labels = await page.evaluate(() => {
         const box = (el) => el.getBoundingClientRect();
@@ -361,33 +368,8 @@ const STEPS = [
       check("free-tempo at FIT: \"FREE\" inside both bands on the ruler and the overview, clear of the bar numbers", labels.ruler === 2 && labels.rulerInside && labels.overview === 2 && labels.numbers > 5 && labels.clash.length === 0, JSON.stringify(labels));
     },
   ],
-];
-STEPS.push(
   [
-    "23-send-loop",
-    "ready",
-    async (page) => {
-      await page.getByRole("radio", { name: "Loop, bars 33–48" }).click();
-      const cutting = await text(page, "footer");
-      await page.waitForFunction(() => /4 WAV · 16 BARS/.test(document.querySelector("[data-drag-sub]")?.textContent ?? ""));
-      const footer = await text(page, "footer");
-      check("send-loop: DRAG says CUTTING… until the clips are in, then 4 WAV · 16 BARS; SEND TO LIVE names bars 33–48", /CUTTING…/.test(cutting) && /DRAG 4 WAV · 16 BARS/.test(footer) && /4 STEMS · BARS 33–48 · ARR · BAR 1/.test(footer), footer);
-      check("send-loop: the LOOP segment is the chosen one", (await page.getByRole("radio", { name: "Loop, bars 33–48" }).getAttribute("aria-checked")) === "true");
-    },
-  ],
-  [
-    "24-sent-loop",
-    "ready",
-    async (page) => {
-      await page.getByRole("radio", { name: "Loop, bars 33–48" }).click();
-      await page.waitForFunction(() => /16 BARS/.test(document.querySelector("[data-drag-sub]")?.textContent ?? ""));
-      await page.getByRole("button", { name: /^Send to Live/ }).click();
-      await page.getByText("SENT TO LIVE").waitFor();
-      check("sent-loop: 5 tracks, 5 clips · bars 33–48 at Live bar 1", /5 tracks, 5 clips · bars 33–48 at Live bar 1/.test(await text(page, "[role=status][aria-live]")), await text(page, "[role=status][aria-live]"));
-    },
-  ],
-  [
-    "25-follow-off",
+    "23-follow-off",
     "stopped",
     async (page) => {
       const follow = byName(page, "button", "Follow Live's play and stop");
@@ -396,7 +378,7 @@ STEPS.push(
     },
   ],
   [
-    "26-wheel-zoom",
+    "24-wheel-zoom",
     "ready",
     async (page) => {
       // Three notches of the plain wheel up over bar 41 (Chromium sends 100 px a notch; the harness doubles it for the device scale): ×0.8 each.
@@ -405,40 +387,128 @@ STEPS.push(
       for (let i = 0; i < 3; i++) await page.mouse.wheel(0, -200);
       await page.waitForFunction(() => document.querySelector("#timeline-lanes")?.getAttribute("data-view") !== "112,96");
       const view = (await page.evaluate(() => document.querySelector("#timeline-lanes")?.getAttribute("data-view"))).split(",").map(Number);
-      check("wheel-zoom: three plain wheel notches zoom in ×0.8 each around bar 41", Math.abs(view[1] - 96 * 0.8 ** 3) < 1e-6 && Math.abs(view[0] + (160 - 112) / 96 * view[1] - 160) < 1e-6, view.join(","));
+      check("wheel-zoom: three plain wheel notches zoom in ×0.8 each around bar 41", Math.abs(view[1] - 96 * 0.8 ** 3) < 1e-6 && Math.abs(view[0] + ((160 - 112) / 96) * view[1] - 160) < 1e-6, view.join(","));
     },
   ],
   [
-    "27-loop-gone",
+    "25-no-loop",
     "loop-gone",
     async (page) => {
       const loop = byName(page, "radio", "Loop");
-      const footer = await text(page, "footer");
-      check("loop-gone: SEND LOOP is off with no loop drawn and says why; DRAG and SEND TO LIVE take the song and say so", (await loop.isDisabled()) && (await loop.getAttribute("title")) === "Draw a loop on the ruler first" && (await byName(page, "radio", "SONG").getAttribute("aria-checked")) === "true" && /DRAG 4 WAV · SONG, NO LOOP/.test(footer) && /4 STEMS · SONG, NO LOOP · ARR · BAR 1/.test(footer), footer);
+      check("no loop drawn: LOOP cannot go and says why; the song goes", (await loop.isDisabled()) && (await loop.getAttribute("title")) === "Draw a loop on the lanes first" && (await dragName(page)) === "Drag to Live: 4 WAV · 192 BARS");
     },
   ],
   [
-    "28-loop-back",
-    "loop-gone",
+    "26-songs",
+    "low-confidence",
     async (page) => {
-      // A loop drawn on the lanes brings SEND LOOP back, with its clips.
-      const { box } = await lanesBox(page);
-      const x = (beat) => box.x + ((beat - 112) / 96) * box.width;
-      await page.mouse.move(x(161), box.y + 120);
-      await page.mouse.down();
-      for (const beat of [164, 168, 172, 174.5]) await page.mouse.move(x(beat), box.y + 120);
-      await page.mouse.up();
-      await page.waitForFunction(() => /4 WAV · 4 BARS/.test(document.querySelector("[data-drag-sub]")?.textContent ?? ""));
-      check("loop-gone: a loop drawn brings SEND LOOP 41–44 back, and DRAG its 4 bars", (await page.getByRole("radio", { name: "Loop, bars 41–44" }).getAttribute("aria-checked")) === "true");
+      await byName(page, "button", "All songs").click();
+      const words = await dialogWords(page);
+      check("SONGS: the songs on this computer under what is on its way", (await page.locator("[role=dialog] [data-song]").count()) === 2 && /Body Language/.test(words), words);
+      check("SONGS: why a song failed, uncut", /Age-restricted/.test(words) && !/This video is/.test(words), words);
+    },
+    popover,
+  ],
+  [
+    "27-mix",
+    "six-stems",
+    async (page) => {
+      await byName(page, "button", "Mute DRUMS").click();
+      await byName(page, "button", "Mute OTHER").click();
+      await byName(page, "button", "Send BASS").click();
+      check("muted lanes go grey, a stem that stays is hollow", (await chosen(page, "button", "Mute DRUMS")) === "true" && (await chosen(page, "button", "Send BASS")) === "false");
     },
   ],
+  [
+    "28-solo",
+    "ready",
+    async (page) => {
+      await byName(page, "button", "Solo VOCALS").click();
+    },
+  ],
+  [
+    "29-sets-live",
+    "ready",
+    async (page) => {
+      await page.getByRole("radio", { name: "The song's tempo, 123.62" }).click();
+      check("TEMPO SONG: heard at Live's until sent, and SEND says it sets Live's", /PLAYS AT 124\.00 UNTIL SENT/.test(await lock(page)) && /SETS LIVE TO 123\.62/.test(await text(page, "footer")));
+    },
+  ],
+  [
+    "30-session",
+    "ready",
+    async (page) => {
+      await byName(page, "radio", "SESSION").click();
+      check("SESSION: where it starts and the locators are the Arrangement's", (await byName(page, "radio", "BAR 1").isDisabled()) && (await page.getByRole("button", { name: /^Send to Live: 5 TRACKS · BARS 33–48 · SESSION · NEW SCENE/ }).count()) === 1);
+    },
+  ],
+  [
+    "31-focus",
+    "ready",
+    async (page) => {
+      await byName(page, "button", "Double tempo").focus();
+      await page.keyboard.press("Tab");
+    },
+    popover,
+  ],
+  [
+    "32-many-songs",
+    "ready",
+    async (page) => {
+      const field = page.getByRole("textbox", { name: "LINKS" });
+      await field.fill(Array.from({ length: 9 }, (_, i) => `https://youtu.be/abcdefghi${i}0`).join(" "));
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.querySelectorAll("ul[aria-label=Jobs] > li").length === 13);
+      const seen = () =>
+        page.evaluate(() => {
+          const row = document.querySelector("ul[aria-label=Jobs]").getBoundingClientRect();
+          const cell = document.querySelector("[data-chosen=true]").getBoundingClientRect();
+          return cell.left >= row.left - 0.5 && cell.right <= row.right + 0.5 && document.elementFromPoint(cell.left + 40, cell.top + 20)?.closest("[data-chosen=true]") !== null;
+        });
+      const before = await seen();
+      await page.evaluate(() => (document.querySelector("ul[aria-label=Jobs]").scrollLeft = 9999));
+      check("many songs: the one on screen stays in the row wherever it scrolls", before && (await seen()));
+      await page.evaluate(() => (document.querySelector("ul[aria-label=Jobs]").scrollLeft = 0));
+    },
+  ],
+  [
+    "33-render-failed",
+    "render-failed",
+    async (page) => {
+      await page.getByText("NOT RENDERED").waitFor();
+      check("render-failed: why and what to do, and a way to try again", /No space left on the disk\. Free some space/.test(await notice(page)) && (await page.getByRole("button", { name: "Render again" }).isEnabled()), await notice(page));
+    },
+  ],
+  [
+    "34-engine-off",
+    "engine-off",
+    async (page) => {
+      await page.getByRole("button", { name: /ENGINE OFF/ }).first().click();
+      check("engine-off: the popover says the fix", /open it again/.test(await dialogWords(page)));
+      check("engine-off: + is not the next step", (await byName(page, "button", "Add the links").evaluate((b) => getComputedStyle(b).backgroundImage)) === "none");
+    },
+    popover,
+  ],
+];
+// Each shot has a page of its own, so a few go at once; one that breaks fails its own check and the rest go on.
+const queue = [...SCENE_SHOTS, ...STEPS];
+await Promise.all(
+  Array.from({ length: 5 }, async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const [name, scene, act, opts] = next;
+      let page = null;
+      try {
+        page = await open(scene);
+        await act(page);
+        await shoot(page, name, opts);
+      } catch (e) {
+        check(`${name}: reached`, false, String(e).split("\n")[0]);
+      }
+      await page?.close();
+    }
+  }),
 );
-for (const [name, scene, act, opts] of STEPS) {
-  const page = await open(scene);
-  await act(page);
-  await shoot(page, name, opts);
-  await page.close();
-}
+report.shots.sort((a, b) => a.name.localeCompare(b.name));
 
 check("no console errors", consoleErrors.length === 0, consoleErrors.slice(0, 5).join(" | "));
 

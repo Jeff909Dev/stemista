@@ -4,7 +4,7 @@ stems, and the beats are the synthesis' ground truth. Grid, key, render and send
 
 Video ids drive it: "k09m......." is A minor (k + two-digit root + m/M), any other id hashes to a key; ids
 starting "private", "agelimit" and "gone" fail like private, age-restricted and removed videos. A playlist expands
-to three videos. STEMISTA_FAKE_BARS sets the length, STEMISTA_FAKE_DELAY the seconds each step takes (default
+to three videos, one whose id ends in "_" and digits to that many. STEMISTA_FAKE_BARS sets the length, STEMISTA_FAKE_DELAY the seconds each step takes (default
 0.5, so a UI sees every state).
 """
 from __future__ import annotations
@@ -56,12 +56,16 @@ class FakeProvider:
                 time.sleep(self.delay / steps)
         ctl.progress(1.0)
 
-    def expand(self, link: Link) -> list[tuple[str, str | None]]:
+    def expand(self, link: Link, limit: int) -> tuple[list[tuple[str, str | None]], int]:
         if link.kind == "video":
-            return [(link.url, None)]
-        h = hashlib.sha1(link.id.encode()).hexdigest()
-        return [(Link("video", f"k{(int(h[i * 2:i * 2 + 2], 16) % 12):02d}m{h[i * 7:i * 7 + 7]}"[:11]).url,
-                 f"Fake Playlist Track {i + 1}") for i in range(3)]
+            return [(link.url, None)], 0
+        length = re.search(r"_(\d+)$", link.id)
+        total = int(length.group(1)) if length else 3
+        videos = []
+        for i in range(min(total, limit)):
+            h = hashlib.sha1(f"{link.id}/{i}".encode()).hexdigest()
+            videos.append((Link("video", f"k{int(h[:2], 16) % 12:02d}m{h[2:9]}").url, f"Fake Playlist Track {i + 1}"))
+        return videos, total - len(videos)
 
     def download(self, url: str, work: Path, ctl: Control) -> Downloaded:
         video = url.rsplit("=", 1)[-1]

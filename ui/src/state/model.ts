@@ -1,6 +1,7 @@
 import type { PluginState, TransportTick } from "@shared/contract";
 import type { ClipSet, Health, Job, LiveState, Render, SendRequest, SendResult, Settings, Song } from "@shared/engine-api";
 import type { EngineError } from "../engine/client";
+import type { Region } from "../domain/loop";
 import { DEFAULT_OPTIONS, type Options } from "../domain/options";
 
 /** Something read from the engine: not answered yet, answered, or failed (the last value is kept). */
@@ -23,8 +24,8 @@ export type RenderState =
 export type Loaded = { songId: string; key: string; render: Render };
 
 /**
- * The loop cut from the render for DRAG with SEND LOOP (POST /songs/{id}/clips): waiting out the
- * debounce or at the engine ("cutting"), in, or failed. `key` names the request (derive.ts clipKey);
+ * The loop cut from the render for DRAG with SEND LOOP (POST /songs/{id}/clips): not asked for ("idle"),
+ * at the engine ("cutting"), in, or failed. `key` names the request (derive.ts clipKey);
  * DRAG and the lane grips drag only a ClipSet whose key is the current request's.
  */
 export type ClipsState =
@@ -47,9 +48,13 @@ export type State = {
   plugin: PluginState | null;
   /** The options came back from the Live set (or the defaults): only then are they saved. */
   hydrated: boolean;
+  /** The Standalone: no host, so the song's own tempo can be played as well as sent. */
+  hostless: boolean;
   options: Options;
   /** The song beat playback starts from, set by a click on the ruler or a lane; null: the bar at the view's left edge. Not saved. */
   cueBeat: number | null;
+  /** The loop the last one drawn replaced: one click brings it back. Not saved. */
+  lastLoop: Region | null;
   health: Remote<Health>;
   live: Remote<LiveState>;
   settings: Remote<Settings>;
@@ -63,8 +68,11 @@ export type State = {
   loaded: Loaded | null;
   /** GET /songs/{id}/peaks, by peaksKey: the source stems' before a render, then each render's. */
   peaks: Record<string, number[]>;
-  links: { adding: boolean; error: EngineError | null };
+  /** The links field: what the last links failed with, or how many songs of a long playlist stayed out. */
+  links: { adding: boolean; error: EngineError | null; leftOut: number };
   clips: ClipsState;
+  /** The pointer or the focus is at a way out (the send row, a lane's head): the loop is cut then. */
+  reaching: boolean;
   send: SendState;
   /** A grid or key fix in flight, and why the last one failed. */
   fixing: { busy: boolean; error: EngineError | null };
@@ -73,8 +81,10 @@ export type State = {
 export const initialState: State = {
   plugin: null,
   hydrated: false,
+  hostless: false,
   options: DEFAULT_OPTIONS,
   cueBeat: null,
+  lastLoop: null,
   health: { status: "pending" },
   live: { status: "pending" },
   settings: { status: "pending" },
@@ -85,8 +95,9 @@ export const initialState: State = {
   render: { status: "idle" },
   loaded: null,
   peaks: {},
-  links: { adding: false, error: null },
+  links: { adding: false, error: null, leftOut: 0 },
   clips: { status: "idle" },
+  reaching: false,
   send: { status: "idle" },
   fixing: { busy: false, error: null },
 };

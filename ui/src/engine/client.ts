@@ -1,5 +1,5 @@
 import type { EngineMethod, StemId } from "@shared/contract";
-import type { ClipRequest, ClipSet, GridFix, Health, Job, JobsRequest, Key, LiveState, Render, RenderRequest, SendRequest, SendResult, Settings, Song } from "@shared/engine-api";
+import type { ClipRequest, ClipSet, GridFix, Health, Job, JobsAdded, JobsRequest, Key, LiveState, Render, RenderRequest, SendRequest, SendResult, Settings, Song } from "@shared/engine-api";
 import { parse, type Parser } from "../lib/parse";
 import type { Send } from "../bridge/types";
 import {
@@ -7,7 +7,7 @@ import {
   parseErrorReply,
   parseHealth,
   parseJob,
-  parseJobs,
+  parseJobs, parseJobsAdded,
   parseLiveState,
   parseOk,
   parsePeaks,
@@ -53,7 +53,7 @@ export function createEngineClient(send: Send) {
     live: (): Promise<EngineResult<LiveState>> => request("GET", "/live", parseLiveState),
     settings: (): Promise<EngineResult<Settings>> => request("GET", "/settings", parseSettings),
     putSettings: (settings: Settings): Promise<EngineResult<Settings>> => request("PUT", "/settings", parseSettings, settings),
-    addJobs: (body: JobsRequest): Promise<EngineResult<Job[]>> => request("POST", "/jobs", pick(parseJobs, (p) => p.jobs), body),
+    addJobs: (body: JobsRequest): Promise<EngineResult<JobsAdded>> => request("POST", "/jobs", parseJobsAdded, body),
     jobs: (): Promise<EngineResult<Job[]>> => request("GET", "/jobs", pick(parseJobs, (p) => p.jobs)),
     retryJob: (jobId: string): Promise<EngineResult<Job>> => request("POST", `/jobs/${id(jobId)}/retry`, parseJob),
     removeJob: (jobId: string): Promise<EngineResult<{ ok: true }>> => request("DELETE", `/jobs/${id(jobId)}`, parseOk),

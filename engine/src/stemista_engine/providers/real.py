@@ -53,9 +53,17 @@ class WorkerFailed(EngineError):
         self.device, self.said = device, said
 
 
-def _yt_error(message: str) -> EngineError:
-    """yt-dlp's error text as a clear message and fix."""
+def _yt_error(message: str, kind: str = "video") -> EngineError:
+    """yt-dlp's error text as a clear message and fix, for a video or a playlist (Link.kind)."""
     low = message.lower()
+    if kind == "playlist":
+        if "unviewable" in low:
+            return EngineError("YouTube makes this mix for each listener, so it has no list to read",
+                               "Paste the songs' own links, or a playlist.", 422)
+        # YouTube answers 400 or 404 to an id that is no playlist, and "does not exist" to a private one too.
+        if "does not exist" in low or "http error 400" in low or "http error 404" in low or "private" in low:
+            return EngineError("This playlist is private or does not exist",
+                               "Check the link, or make the playlist public or unlisted.", 422)
     if "private video" in low:
         return EngineError("This video is private", "Ask the owner to make it public or unlisted.", 422)
     if "confirm your age" in low or "age-restricted" in low or "age restricted" in low or "inappropriate" in low:
@@ -130,23 +138,21 @@ class RealProvider:
         return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noprogress": True, "socket_timeout": 20,
                                  "retries": 3, "js_runtimes": _js_runtimes(), **(extra or {})})
 
-    def expand(self, link: Link) -> list[tuple[str, str | None]]:
+    def expand(self, link: Link, limit: int) -> tuple[list[tuple[str, str | None]], int]:
         if link.kind == "video":
-            return [(link.url, None)]
+            return [(link.url, None)], 0
         import yt_dlp
         try:
-            with self._ydl({"extract_flat": "in_playlist", "skip_download": True}) as ydl:
+            # One more than the limit: YouTube does not always say how many there are, and a channel has thousands.
+            with self._ydl({"extract_flat": "in_playlist", "skip_download": True, "playlistend": limit + 1}) as ydl:
                 info = ydl.extract_info(link.url, download=False)
+                found = [e for e in info.get("entries") or [] if e and e.get("id")]
         except yt_dlp.utils.DownloadError as e:
-            raise _yt_error(str(e)) from None
-        out = []
-        for entry in info.get("entries") or []:
-            vid = entry.get("id")
-            if vid:
-                out.append((Link("video", vid).url, entry.get("title")))
-        if not out:
+            raise _yt_error(str(e), "playlist") from None
+        if not found:
             raise EngineError("The playlist is empty or private", "Check the playlist link.", 422)
-        return out
+        left_out = max(info.get("playlist_count") or 0, len(found)) - limit if len(found) > limit else 0
+        return [(Link("video", e["id"]).url, e.get("title")) for e in found[:limit]], left_out
 
     # -- download ------------------------------------------------------------------------------------------------
 

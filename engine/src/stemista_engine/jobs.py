@@ -29,6 +29,7 @@ KEEP = 200  # rows kept in jobs.json
 class Row:
     job: Job
     seq: int
+    paste: int  # the seq of the first job added with it
     attempts: int = 0  # times the engine stopped while it ran
     cancel: bool = False
 
@@ -57,7 +58,8 @@ class JobQueue:
                 job = Job.model_validate(saved["job"])
             except (KeyError, ValueError):
                 continue
-            row = Row(job=job, seq=int(saved.get("seq", 0)), attempts=int(saved.get("attempts", 0)))
+            seq = int(saved.get("seq", 0))
+            row = Row(job=job, seq=seq, paste=int(saved.get("paste", seq)), attempts=int(saved.get("attempts", 0)))
             self._seq = max(self._seq, row.seq)
             if job.state in RUNNING:
                 row.attempts += 1
@@ -77,7 +79,7 @@ class JobQueue:
         rows = sorted(self._rows.values(), key=lambda r: r.seq)[-KEEP:]
         try:
             write_json(self.paths.jobs, {"queue": list(self._queue), "jobs": [
-                {"job": r.job.dump(), "seq": r.seq, "attempts": r.attempts} for r in rows]})
+                {"job": r.job.dump(), "seq": r.seq, "paste": r.paste, "attempts": r.attempts} for r in rows]})
         except OSError as e:
             log.warning("could not save %s: %s", self.paths.jobs, e)
 
@@ -88,9 +90,9 @@ class JobQueue:
         return row.job.model_copy(update={"position": position})
 
     def list(self) -> list[Job]:
-        """Newest first."""
+        """The newest paste first, each one's songs in their order: a playlist starts by the song being split."""
         with self._lock:
-            return [self._view(r) for r in sorted(self._rows.values(), key=lambda r: r.seq, reverse=True)]
+            return [self._view(r) for r in sorted(self._rows.values(), key=lambda r: (-r.paste, r.seq))]
 
     def get(self, job_id: str) -> Job:
         with self._lock:
@@ -108,11 +110,12 @@ class JobQueue:
     def submit(self, items: list[tuple[str, str | None]], layout: int, quality: str) -> list[Job]:
         with self._lock:
             created = []
+            paste = self._seq + 1
             for url, title in items:
                 self._seq += 1
                 job = Job(id=new_id(), url=url, title=title, state="queued", progress=0.0, position=None, error=None,
                           song_id=None, layout=layout, quality=quality, created_at=now())
-                self._rows[job.id] = Row(job=job, seq=self._seq)
+                self._rows[job.id] = Row(job=job, seq=self._seq, paste=paste)
                 self._queue.append(job.id)
                 created.append(job.id)
             self._save()

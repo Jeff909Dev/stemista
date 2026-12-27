@@ -8,7 +8,8 @@ import { createPortal } from "react-dom";
  * choice give focus back to the trigger. Escape inside the panel goes first
  * to what has the focus, so a confirmation in it cancels without closing it.
  * The panel renders in a portal with fixed coordinates, so a scrolling lane
- * list never clips it, and flips above the trigger when there is no room below.
+ * list never clips it, and flips above the trigger when there is no room below. In a row of the window
+ * ([data-row]) it opens clear of the whole row, so what it changes stays in sight.
  */
 type PopoverProps = {
   anchorRef: RefObject<HTMLElement | null>;
@@ -48,8 +49,9 @@ export function Popover({ anchorRef, onClose, role, ariaLabel, align = "start", 
       const h = panel.offsetHeight;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const below = vh - a.bottom - GAP - MARGIN;
-      const top = h <= below || a.top < below ? a.bottom + GAP : a.top - GAP - h;
+      const row = (anchor.closest("[data-row]") ?? anchor).getBoundingClientRect();
+      const below = vh - row.bottom - GAP - MARGIN;
+      const top = h <= below || row.top < below ? row.bottom + GAP : row.top - GAP - h;
       const rawLeft = align === "end" ? a.right - w : a.left;
       const left = Math.min(Math.max(MARGIN, rawLeft), vw - MARGIN - w);
       setPos({ left: Math.round(left), top: Math.round(Math.max(MARGIN, top)), minWidth: matchWidth ? Math.round(a.width) : undefined });
@@ -104,12 +106,12 @@ export function Popover({ anchorRef, onClose, role, ariaLabel, align = "start", 
       role={role}
       aria-label={ariaLabel}
       onKeyDown={onPanelKeyDown}
-      className={`fixed z-50 rounded-[var(--stp-radius-lg)] border border-[var(--border)] bg-[var(--surface-2)] animate-[fade-in_100ms_ease-out] ${className}`}
+      className={`fixed z-50 rounded-[var(--stp-radius-sm)] border border-[var(--border)] bg-[var(--surface-2)] animate-[fade-in_100ms_ease-out] ${className}`}
       style={{
         left: pos?.left ?? -9999,
         top: pos?.top ?? -9999,
         minWidth: pos?.minWidth,
-        boxShadow: "inset 0 1px 0 rgba(255,255,255,.06), 0 1px 0 #000",
+        boxShadow: "var(--float)",
         visibility: pos ? "visible" : "hidden",
       }}
     >

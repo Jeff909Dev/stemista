@@ -6,7 +6,7 @@ import { DEFAULT_OPTIONS, savedUiOf, type Options } from "../../domain/options";
 import type { World } from "./engine";
 import { makeSong, STEMS_FOLDER, type SongSpec } from "./make";
 
-export const SCENES = ["ready", "first-run", "processing", "failed", "six-stems", "bridge-missing", "low-confidence", "free-tempo", "stopped", "sending", "send-error", "loop-gone"] as const;
+export const SCENES = ["ready", "first-run", "processing", "failed", "six-stems", "bridge-missing", "low-confidence", "free-tempo", "stopped", "sending", "send-error", "loop-gone", "render-failed", "engine-off"] as const;
 export type SceneName = (typeof SCENES)[number];
 
 export type Scene = {
@@ -105,7 +105,7 @@ const MOCKUP_JOBS: Job[] = [
   readyJob(NIGHT_SHIFT, 40),
   job({ id: "job-body", url: "https://www.youtube.com/watch?v=Bd5lang77u", state: "separating", title: "Body Language (Vocal Mix)", progress: 0.7, createdAt: `${AT}30:00Z` }),
   job({ id: "job-soulful", url: "https://www.youtube.com/watch?v=b2Lsun049k", state: "queued", title: "Soulful Sunday (Original Mix)", position: 1, createdAt: `${AT}20:00Z` }),
-  job({ id: "job-warehouse", url: "https://www.youtube.com/watch?v=Wh9agetape", state: "failed", title: "Warehouse Tape (Live Set)", progress: 0.35, error: "Age-restricted video", createdAt: `${AT}10:00Z` }),
+  job({ id: "job-warehouse", url: "https://www.youtube.com/watch?v=Wh9agetape", state: "failed", title: "Warehouse Tape (Live Set)", progress: 0.35, error: "This video is age-restricted and YouTube asks to sign in", createdAt: `${AT}10:00Z` }),
 ];
 
 const world = (over: Partial<World> = {}): World => ({
@@ -114,7 +114,9 @@ const world = (over: Partial<World> = {}): World => ({
   settings: { layout: 4, quality: "best", stemsFolder: STEMS_FOLDER },
   jobs: [],
   songs: [],
+  down: null,
   sendFailure: null,
+  renderFailure: null,
   sendHangs: false,
   clipFailure: null,
   clipHold: null,
@@ -135,7 +137,7 @@ export function buildScene(name: SceneName): Scene {
   const readyScene = (w: World): Scene => ({
     world: w,
     transport: PLAYING_LOOP.transport,
-    savedUi: saved({ songId: NIGHT_SHIFT.id, loop: true, loopRegion: LOOP_33_48, view: VIEW_29_52 }),
+    savedUi: saved({ songId: NIGHT_SHIFT.id, loop: true, loopRegion: LOOP_33_48, sendRange: "loop", view: VIEW_29_52 }),
     player: { songId: NIGHT_SHIFT.id, launchAt: PLAYING_LOOP.launchAt, fromBeat: PLAYING_LOOP.fromBeat, playing: true },
   });
   switch (name) {
@@ -148,6 +150,10 @@ export function buildScene(name: SceneName): Scene {
         ...readyWorld(),
         sendFailure: { status: 502, error: "Live refused the new clips: Arrangement Record is on.", fix: "Turn Arrangement Record off in Live's transport bar, then send again." },
       });
+    case "render-failed":
+      return { ...readyScene({ ...readyWorld(), renderFailure: { status: 500, error: "No space left on the disk", fix: "Free some space, then try again." } }), player: null };
+    case "engine-off":
+      return { ...readyScene({ ...readyWorld(), down: { status: 503, error: "The engine does not answer on 127.0.0.1:9882.", fix: "Close the plug-in window and open it again." } }), player: null };
     case "first-run":
       return { world: world(), transport: { bpm: 124, sig: [4, 4], ppq: 0, playing: false }, savedUi: null, player: null };
     case "processing":
@@ -169,9 +175,9 @@ export function buildScene(name: SceneName): Scene {
       return {
         world: world({
           jobs: [
-            job({ id: "job-f1", url: "https://www.youtube.com/watch?v=Wh9agetape", state: "failed", title: "Warehouse Tape (Live Set)", progress: 0.35, error: "Age-restricted video", createdAt: `${AT}50:00Z` }),
-            job({ id: "job-f2", url: "https://www.youtube.com/watch?v=Pv7private", state: "failed", progress: 0.2, error: "Private video: sign-in needed", createdAt: `${AT}45:00Z` }),
-            job({ id: "job-f3", url: "https://youtu.be/Gn3goneaway", state: "failed", title: "Acid Rain (Unreleased Dub)", progress: 0.3, error: "Video unavailable", createdAt: `${AT}44:00Z` }),
+            job({ id: "job-f1", url: "https://www.youtube.com/watch?v=Wh9agetape", state: "failed", title: "Warehouse Tape (Live Set)", progress: 0.35, error: "This video is age-restricted and YouTube asks to sign in", createdAt: `${AT}50:00Z` }),
+            job({ id: "job-f2", url: "https://www.youtube.com/watch?v=Pv7private", state: "failed", progress: 0.2, error: "This video is private", createdAt: `${AT}45:00Z` }),
+            job({ id: "job-f3", url: "https://youtu.be/Gn3goneaway", state: "failed", title: "Acid Rain (Unreleased Dub)", progress: 0.3, error: "This video is unavailable", createdAt: `${AT}44:00Z` }),
             job({ id: "job-f4", url: "https://www.youtube.com/watch?v=Om2memory66", state: "failed", title: "Marathon Mix 2025 (3 h Live Recording)", progress: 0.5, error: "Out of memory while splitting", createdAt: `${AT}42:00Z` }),
             readyJob(NIGHT_SHIFT, 30),
           ],
@@ -218,7 +224,7 @@ export function buildScene(name: SceneName): Scene {
         player: null,
       };
     case "loop-gone":
-      // SEND LOOP chosen on another song: this one has no loop drawn yet, so both ways out take the song.
+      // A set saved with SEND LOOP and no loop drawn: both ways out take the song.
       return {
         world: readyWorld(),
         transport: { bpm: 124, sig: [4, 4], ppq: 128, playing: false },
@@ -229,7 +235,7 @@ export function buildScene(name: SceneName): Scene {
       return {
         world: readyWorld(),
         transport: { bpm: 124, sig: [4, 4], ppq: 128, playing: false },
-        savedUi: saved({ songId: NIGHT_SHIFT.id, loop: true, loopRegion: LOOP_33_48, view: VIEW_29_52 }),
+        savedUi: saved({ songId: NIGHT_SHIFT.id, loop: true, loopRegion: LOOP_33_48, sendRange: "loop", view: VIEW_29_52 }),
         player: null,
       };
   }

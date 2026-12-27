@@ -51,12 +51,15 @@ const EVENT_IDS: Record<PluginEventName, string> = { state: EVENT_STATE, transpo
 /** The plugin's optional mouse-position event (its contract's EVENT_HOVER). */
 export const EVENT_HOVER = "st_hover";
 
-/** The plugin's build from the WebView's initialisation data ("0.1.0 (12) · 3f2a9c1"), or null outside it. */
-export function initialBuild(data: Record<string, unknown> | undefined): string | null {
-  const value = data?.pluginBuild;
+/** A text of the WebView's initialisation data, which JUCE hands over as a list of values; null when it is not there. */
+export function initialText(data: Record<string, unknown> | undefined, key: string): string | null {
+  const value = data?.[key];
   const first = Array.isArray(value) ? value[0] : value;
   return typeof first === "string" && first ? first : null;
 }
+
+/** The plugin's build ("0.1.0 (12) · 3f2a9c1"), or null outside it. */
+export const initialBuild = (data: Record<string, unknown> | undefined): string | null => initialText(data, "pluginBuild");
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -189,5 +192,5 @@ export function createJucePlugin(
     pending.clear();
   }
 
-  return { kind: "juce", send, on, onHover, dispose };
+  return { kind: "juce", hostless: /standalone/i.test(initialText(juce.initialisationData, "wrapper") ?? ""), send, on, onHover, dispose };
 }

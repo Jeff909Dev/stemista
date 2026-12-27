@@ -23,6 +23,8 @@ export type HostHover = { x: number; y: number } | null;
 
 export interface Plugin {
   readonly kind: "juce" | "mock";
+  /** No host around it (the Standalone): there is no Live tempo to follow. */
+  readonly hostless?: boolean;
   send: Send;
   on<E extends PluginEventName>(event: E, listener: (payload: PluginEventMap[E]) => void): Unsubscribe;
   /**

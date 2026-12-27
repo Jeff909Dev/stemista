@@ -49,16 +49,13 @@ export const fmtDrift = (bpm: number): string => `±${Math.abs(bpm).toFixed(2)}`
 export const fmtStrength = (s: number): string => s.toFixed(2);
 
 /**
- * A link as the queue shows it, "youtube.com/watch?v=Qx7…f2": no scheme, no www, and a video id cut
- * to its first three and last two characters.
+ * A link whose title is not known yet, "youtu.be/Qx7…f2": YouTube's own short form with the video id cut
+ * to its first three and last two characters, so it fits the narrowest cell of the row.
  */
 export function shortUrl(url: string): string {
   const bare = url.trim().replace(/^[a-z]+:\/\//i, "").replace(/^(www|m)\./i, "");
-  const cut = (id: string) => (id.length > 7 ? `${id.slice(0, 3)}…${id.slice(-2)}` : id);
-  const watch = bare.match(/^([^?]*\?(?:.*&)?v=)([\w-]+)/);
-  if (watch?.[1] && watch[2]) return `${watch[1].replace(/\?.*$/, "?")}v=${cut(watch[2])}`;
-  const path = bare.match(/^((?:youtu\.be|[\w.]*youtube\.com\/(?:shorts|live|embed))\/)([\w-]+)/);
-  if (path?.[1] && path[2]) return `${path[1]}${cut(path[2])}`;
+  const id = (bare.match(/^[\w.]*youtube\.com\/[^?]*\?(?:.*&)?v=([\w-]+)/) ?? bare.match(/^(?:youtu\.be|[\w.]*youtube\.com\/(?:shorts|live|embed))\/([\w-]+)/))?.[1];
+  if (id) return `youtu.be/${id.length > 7 ? `${id.slice(0, 3)}…${id.slice(-2)}` : id}`;
   return bare.length > 32 ? `${bare.slice(0, 31)}…` : bare;
 }
 
@@ -75,3 +72,6 @@ export const folderOf = (file: string): string => file.replace(/[\\/][^\\/]*$/, 
 
 /** "1 STEM", "3 STEMS". */
 export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "S"}`;
+
+/** An error's message closed with a full stop, so that its fix can follow it. */
+export const sentence = (text: string): string => (/[.!?…]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);

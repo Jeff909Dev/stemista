@@ -49,17 +49,19 @@ export async function chainSteps(t, config) {
   const live = await t.command({ type: "engine", method: "GET", path: "/live" });
   t.report.facts.live = live?.json;
   t.check(2, "GET /live: 122 BPM, Scale on in A minor", live?.json?.connected === true && live.json.tempo === 122 && live.json.key?.root === 9 && live.json.key?.mode === "minor" && live.json.scaleMode === true, JSON.stringify(live?.json));
-  const headerOk = await t.soon(() => /LIVE 12\.3\.2 · BRIDGE/.test(t.text("header")) && /A MIN 8A/.test(t.text("header")), 20_000);
-  t.check(2, "the header: LIVE 12.3.2 · BRIDGE and Live's key A MIN 8A", headerOk, t.text("header"));
+  // The header shows Live is there and where it is; its version, tempo and key are in that button's tooltip.
+  const liveTitle = () => document.querySelector("header [aria-label^='Bridge:']")?.getAttribute("title") ?? "";
+  const headerOk = await t.soon(() => /Connected to Live 12\.3\.2/.test(liveTitle()) && /A MIN/.test(liveTitle()), 20_000);
+  t.check(2, "the header: connected to Live 12.3.2, in A MIN", headerOk, `${liveTitle()} | ${t.text("header")}`);
   const keyLock = await t.soon(() => document.querySelector("[role=radio][aria-label=\"Live's key, A MIN\"]")?.getAttribute("aria-checked") === "true", 5000);
   t.check(2, "the key row aims at Live's key: LIVE KEY, A MIN", keyLock, t.text("section[aria-label=Sync]").slice(0, 200));
 
   // --- 3 -----------------------------------------------------------------------------------------
-  t.step("3: a link pasted and ADD TO QUEUE: the job reaches READY");
+  t.step("3: a link pasted and +: the job reaches READY");
   const input = t.must(document.getElementById("yt-links"), "the LINKS field");
   input.focus();
   t.fill(input, config.link);
-  t.click(t.button("Add the links to the queue"));
+  t.click(t.button("Add the links"));
   await t.wait(() => rows().length > 0, "a row in the queue", 20_000);
   const words = [];
   const watch = setInterval(() => {
@@ -145,13 +147,13 @@ export async function chainSteps(t, config) {
   // --- 7 -----------------------------------------------------------------------------------------
   t.step("7: SEND TO LIVE");
   const send = t.find("button", /^Send to Live/);
-  t.check(7, "SEND TO LIVE is on: 4 STEMS · ARRANGEMENT · BAR 1", !!send && !send.disabled && /4 STEMS · ARRANGEMENT · BAR 1/.test(send.getAttribute("aria-label") ?? ""), send?.getAttribute("aria-label"));
+  t.check(7, "SEND TO LIVE is on: 5 TRACKS (4 stems and the full mix) · ARRANGEMENT · BAR 1", !!send && !send.disabled && /5 TRACKS · ARRANGEMENT · BAR 1/.test(send.getAttribute("aria-label") ?? ""), send?.getAttribute("aria-label"));
   if (send && !send.disabled) {
     t.click(send);
-    const sent = await t.soon(() => /SENT TO LIVE|SEND FAILED/.test(t.text("[role=status][aria-live]")), 180_000);
+    const sent = await t.soon(() => /\bSENT\b/.test(t.text("[role=status][aria-live]")), 180_000);
     const words7 = t.text("[role=status][aria-live]");
     t.report.facts.sendWords = words7;
-    t.check(7, "the page says what it made: 5 tracks, 5 clips, the song's bar 1 on a bar of Live", sent && /SENT TO LIVE/.test(words7) && /5 tracks, 5 clips · song bar 1 at Live bar \d+/.test(words7), words7);
+    t.check(7, "the page says what it made: 5 tracks, 5 clips, the song's bar 1 on a bar of Live", sent && !/NOT SENT/.test(words7) && /5 tracks, 5 clips · song bar 1 at Live bar \d+/.test(words7), words7);
     await t.shoot("e2e-03-sent");
   }
 
@@ -251,7 +253,7 @@ export async function chainSteps(t, config) {
   await t.frames(2);
   const v6 = viewNow();
   t.check(8, `plain wheel 20 px up (a trackpad's step): the span × e^-0.1 = ${Math.exp(-0.1).toFixed(3)} (${fmt(v5)} → ${fmt(v6)})`, took6 && near(v6.beats, v5.beats * Math.exp(-0.1), 1e-6) && near(beatAt(x, v6), anchor, 0.01), `taken ${took6}, ratio ${(v6.beats / v5.beats).toFixed(4)}`);
-  t.check(8, "the span readout follows", t.text("[data-span]") !== "" && t.text("[data-span]") !== "32 bars", t.text("[data-span]"));
+  t.check(8, "the lanes' span follows", !["", "32 bars"].includes(grid.getAttribute("data-span") ?? ""), grid.getAttribute("data-span"));
   t.report.facts.engine = engineFacts;
   t.report.facts.zoom = { v0, v1, v2, v3, v4, v5, v6, anchor };
   await t.shoot("e2e-05-zoomed");
@@ -333,8 +335,7 @@ export async function chainSteps(t, config) {
   pointer("pointermove", cx + 1, laneY(), 1);
   pointer("pointerup", cx + 1, laneY(), 0);
   await t.frames(2);
-  const startText = t.text("[data-start]");
-  t.check(11, `the click (1 px of travel) set the start on its bar: ${cue / 4 + 1}.1`, document.querySelector("[data-start]")?.getAttribute("data-start") === String(cue) && startText === `${cue / 4 + 1}.1` && surface.getAttribute("data-loop") === `${resized.startBeat},${resized.endBeat}`, `START ${startText} (${document.querySelector("[data-start]")?.getAttribute("data-start")}) | loop kept ${surface.getAttribute("data-loop")}`);
+  t.check(11, `the click (1 px of travel) set the start on its bar: ${cue / 4 + 1}.1`, surface.getAttribute("data-start") === String(cue) && surface.getAttribute("data-loop") === `${resized.startBeat},${resized.endBeat}`, `start ${surface.getAttribute("data-start")} | loop kept ${surface.getAttribute("data-loop")}`);
   const audio11 = t.audio(6);
   const from11 = performance.now();
   t.click(t.button("Play stems in sync with Live"));

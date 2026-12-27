@@ -1,12 +1,13 @@
 import type { Key, LiveState, Song } from "@shared/engine-api";
 import { describe, expect, it } from "vitest";
-import { fmtBpm, fmtDrift, fmtDuration, fmtMs, fmtPercent, fmtPosition, folderOf, homePath, shortUrl } from "./format";
+import { fmtBpm, fmtDrift, fmtDuration, fmtMs, fmtPercent, fmtPosition, folderOf, homePath, sentence, shortUrl } from "./format";
 import { barOfBeat, makeBeatToSec } from "./grid";
 import { ALL_KEYS, camelot, clampShift, keyLabel, scaleOf, shiftLabel, transpose } from "./keys";
 import { liveKey, planKey, playbackRender, renderKey, sendRequest, sendStems, stemPitched, stretchPercent, targetBpm } from "./lock";
-import { DEFAULT_OPTIONS, flip, parseSavedUi, savedUiOf } from "./options";
-import { charsIn, dragWordings, fitWords, sendWordings, type SendWords } from "./send-words";
-import { barProgress, fmtProgress, foldPaste, isActive, isDone, jobTitle, linksIn, overallProgress, stagesOf, stateWord } from "./queue";
+import { DEFAULT_OPTIONS, flip, keepSong, KEPT_MAX, parseSavedUi, savedUiOf, type Kept } from "./options";
+import { dragSummary, sendSummary, type SendWords } from "./send-words";
+import { matches } from "./song-search";
+import { barProgress, fmtProgress, foldPaste, isActive, isDone, jobTitle, linksIn, overallProgress, shortReason, stagesOf, stateWord } from "./queue";
 import { tempoMap } from "./tempo-map";
 
 const A_MIN: Key = { root: 9, mode: "minor" };
@@ -54,7 +55,12 @@ describe("key lock", () => {
     expect(planKey(A_MIN, { ...options, manualKey: { root: 2, mode: "minor" } }, off)).toMatchObject({ from: "manual", shift: 5 });
     expect(planKey(A_MIN, options, null)).toMatchObject({ from: "original", shift: 0, result: A_MIN });
   });
-  it("ORIGINAL keeps the song's key; SHIFT overrides either", () => {
+  it("PICK plays in the producer's key even while Live has one", () => {
+    const manualKey: Key = { root: 2, mode: "minor" };
+    expect(planKey(A_MIN, { ...options, manualKey }, live())).toMatchObject({ from: "live", target: C_MIN });
+    expect(planKey(A_MIN, { ...options, keyTarget: "pick", manualKey }, live())).toMatchObject({ from: "manual", target: manualKey, shift: 5 });
+  });
+  it("SONG keeps the song's key; SHIFT overrides either", () => {
     expect(planKey(A_MIN, { ...options, keyTarget: "original" }, live())).toMatchObject({ from: "original", shift: 0 });
     expect(planKey(A_MIN, { ...options, shift: -2 }, live())).toMatchObject({ shift: -2, auto: 3, overridden: true, result: { root: 7, mode: "minor" } });
   });
@@ -111,9 +117,11 @@ describe("format", () => {
     expect([fmtMs(38.2, true), fmtMs(0.6), fmtMs(-4, true), fmtMs(0)]).toEqual(["+38 ms", "0.6 ms", "−4.0 ms", "0.0 ms"]);
   });
   it("shortens a link as the queue shows it", () => {
-    expect(shortUrl("https://www.youtube.com/watch?v=Qx7abcdf2")).toBe("youtube.com/watch?v=Qx7…f2");
+    expect(shortUrl("https://www.youtube.com/watch?v=Qx7abcdf2")).toBe("youtu.be/Qx7…f2");
     expect(shortUrl("https://youtu.be/b2Labcd9k")).toBe("youtu.be/b2L…9k");
-    expect(shortUrl("https://music.youtube.com/watch?list=x&v=Zz1abcde")).toBe("music.youtube.com/watch?v=Zz1…de");
+    expect(shortUrl("https://music.youtube.com/watch?list=x&v=Zz1abcde")).toBe("youtu.be/Zz1…de");
+    expect(shortUrl("https://www.youtube.com/shorts/Zt0shortz9")).toBe("youtu.be/Zt0…z9");
+    expect(shortUrl("https://example.com/a")).toBe("example.com/a");
   });
   it("writes the home folder as ~", () => {
     expect(homePath("/home/producer/Music/Stemista/Night Shift")).toBe("~/Music/Stemista/Night Shift");
@@ -185,7 +193,7 @@ describe("tempo map", () => {
 
 describe("saved options", () => {
   it("come back as they were saved", () => {
-    const options = { ...DEFAULT_OPTIONS, songId: "x", loop: true, loopRegion: { startBeat: 128, endBeat: 192 }, view: { startBeat: 120, beats: 32 }, mute: ["bass" as const], manualKey: C_MIN, shift: -2, sendRange: "loop" as const, followHost: false };
+    const options = { ...DEFAULT_OPTIONS, songId: "x", loop: true, loopRegion: { startBeat: 128, endBeat: 192 }, view: { startBeat: 120, beats: 32 }, mute: ["bass" as const], manualKey: C_MIN, shift: -2, sendRange: "loop" as const, followHost: false, keyTarget: "pick" as const, kept: { y: { loop: true, loopRegion: { startBeat: 0, endBeat: 16 }, sendRange: "song" as const, view: null, shift: 2, cueBeat: 8 } } };
     expect(parseSavedUi(JSON.parse(JSON.stringify(savedUiOf(options))))).toEqual(options);
   });
   it("take their defaults field by field, and nothing from another version", () => {
@@ -195,41 +203,68 @@ describe("saved options", () => {
     expect(parseSavedUi({ v: 2, options: {} })).toBeNull();
     expect(parseSavedUi(null)).toBeNull();
   });
+  it("keep each song as it was left, the oldest first out, and drop what is malformed", () => {
+    const left = (shift: number): Kept => ({ loop: false, loopRegion: null, sendRange: "song", view: null, shift, cueBeat: null });
+    const two = keepSong(keepSong({}, "a", left(1)), "b", left(2));
+    expect(Object.keys(keepSong(two, "a", left(3)))).toEqual(["b", "a"]);
+    expect(keepSong(two, "a", left(3)).a?.shift).toBe(3);
+    let many: Record<string, Kept> = {};
+    for (let i = 0; i <= KEPT_MAX; i++) many = keepSong(many, `s${i}`, left(0));
+    expect([Object.keys(many).length, "s0" in many, `s${KEPT_MAX}` in many]).toEqual([KEPT_MAX, false, true]);
+    expect(parseSavedUi({ v: 1, options: { kept: { a: { loop: "on", loopRegion: { startBeat: 4, endBeat: 0 }, view: 3, shift: 40, cueBeat: "x" }, b: null } } })?.kept).toEqual({ a: { loop: false, loopRegion: null, sendRange: "song", view: null, shift: null, cueBeat: null } });
+    // A set saved before each song kept its SEND: what its loop says, as then.
+    expect(parseSavedUi({ v: 1, options: { kept: { a: { loop: true } } } })?.kept.a?.sendRange).toBe("loop");
+  });
   it("flip a stem in and out of a list in lane order", () => {
     expect(flip(["bass"], "vocals")).toEqual(["vocals", "bass"]);
     expect(flip(["vocals", "bass"], "vocals")).toEqual(["bass"]);
   });
 });
 
-describe("the send bar's words", () => {
+describe("what the ways out say they will do", () => {
   const LOOP = { startBeat: 128, endBeat: 192 };
-  const words = (over: Partial<SendWords>): SendWords => ({ stems: 4, range: null, loopMissing: false, target: "arrangement", start: "bar1", ...over });
-  it("say what SEND TO LIVE makes, shortening words (never cutting them) to fit", () => {
-    expect(sendWordings(words({}))[0]).toBe("4 STEMS · ARRANGEMENT · BAR 1");
-    expect(sendWordings(words({ range: LOOP }))).toEqual(["4 STEMS · BARS 33–48 · ARRANGEMENT · BAR 1", "4 STEMS · BARS 33–48 · ARR · BAR 1", "4 STEMS·BARS 33–48·ARR·BAR 1"]);
-    expect(sendWordings(words({ start: "afterLast" }))).toEqual(["4 STEMS · ARRANGEMENT · AFTER LAST CLIP", "4 STEMS · ARRANGEMENT · AFTER LAST", "4 STEMS · ARR · AFTER LAST", "4 STEMS·ARR·AFTER LAST"]);
-    expect(sendWordings(words({ range: LOOP, target: "session" }))).toEqual(["4 STEMS · BARS 33–48 · SESSION · NEW SCENE", "4 STEMS · BARS 33–48 · NEW SCENE", "4 STEMS·BARS 33–48·NEW SCENE"]);
-    expect(sendWordings(words({ loopMissing: true, stems: 1 }))[0]).toBe("1 STEM · SONG, NO LOOP · ARRANGEMENT · BAR 1");
-    expect(fitWords(["a long one", "short"], 5)).toBe("short");
-    expect(fitWords(["a long one", "still long"], 5)).toBe("still long");
-    expect(charsIn(316)).toBe(41);
+  const words = (over: Partial<SendWords>): SendWords => ({ tracks: 5, range: null, target: "arrangement", start: "bar1", ...over });
+  it("SEND TO LIVE: the tracks it makes, of which bars, and where", () => {
+    expect(sendSummary(words({}))).toBe("5 TRACKS · ARRANGEMENT · BAR 1");
+    expect(sendSummary(words({ range: LOOP, start: "afterLast" }))).toBe("5 TRACKS · BARS 33–48 · ARRANGEMENT · AFTER LAST CLIP");
+    expect(sendSummary(words({ range: LOOP, target: "session" }))).toBe("5 TRACKS · BARS 33–48 · SESSION · NEW SCENE");
+    expect(sendSummary(words({ tracks: 1, start: "playhead" }))).toBe("1 TRACK · ARRANGEMENT · PLAYHEAD");
   });
-  it("fit SEND TO LIVE (340 px less 12 each side, 41 characters) in every common case without the tight separators", () => {
-    for (const start of ["afterLast", "bar1", "playhead"] as const)
-      for (const target of ["arrangement", "session"] as const)
-        for (const range of [null, LOOP, { startBeat: 528, endBeat: 592 }]) {
-          const chosen = fitWords(sendWordings(words({ start, target, range })), charsIn(340 - 24));
-          expect(chosen.length).toBeLessThanOrEqual(41);
-          expect(chosen).toMatch(/ · /);
-        }
+  it("DRAG: how many WAVs and how long", () => {
+    expect(dragSummary(4, null, 192)).toBe("4 WAV · 192 BARS");
+    expect(dragSummary(3, LOOP, 192)).toBe("3 WAV · 16 BARS");
+    expect(dragSummary(4, { startBeat: 130, endBeat: 137 }, 192)).toBe("4 WAV · 7 BEATS");
   });
-  it("say what DRAG drags: how many WAVs and how long", () => {
-    expect(dragWordings(4, null, false)[0]).toBe("4 WAV · SONG");
-    expect(dragWordings(4, null, false, 192)[0]).toBe("4 WAV · 192 BARS");
-    expect(dragWordings(4, null, true, 192)[0]).toBe("4 WAV · SONG, NO LOOP");
-    expect(dragWordings(3, LOOP, false)[0]).toBe("3 WAV · 16 BARS");
-    expect(dragWordings(4, { startBeat: 130, endBeat: 137 }, false)[0]).toBe("4 WAV · 7 BEATS");
-    expect(dragWordings(4, null, true)).toEqual(["4 WAV · SONG, NO LOOP", "4 WAV·SONG, NO LOOP"]);
-    expect(fitWords(dragWordings(4, null, true), charsIn(208 - 44))).toBe("4 WAV · SONG, NO LOOP");
+});
+
+describe("the songs list's search", () => {
+  const song = { title: "Canción de Noche (Extended)", analysis: { bpm: 123.62, key: { key: A_MIN } } } as unknown as Song;
+  it("finds a song by words of its title, its key, its Camelot code or its tempo, accents and case aside", () => {
+    for (const q of ["", "cancion", "NOCHE ext", "a min", "8a", "123", "noche 8A 123.6"]) expect(matches(q, song), q).toBe(true);
+    for (const q of ["dia", "c min", "noche 5a", "a maj"]) expect(matches(q, song), q).toBe(false);
+  });
+  it("takes a Camelot code whole, a sharp key as it is typed, and a key's words when the title holds them", () => {
+    const of = (title: string, key: Key) => ({ title, analysis: { bpm: 124, key: { key } } }) as unknown as Song;
+    // 11A is F# MIN: "1a" is another key.
+    expect([matches("1a", of("Drift", { root: 6, mode: "minor" })), matches("11a", of("Drift", { root: 6, mode: "minor" }))]).toEqual([false, true]);
+    expect([matches("f#min", of("Drift", { root: 6, mode: "minor" })), matches("gb min", of("Drift", { root: 6, mode: "minor" }))]).toEqual([true, true]);
+    expect(matches("a minor", of("In a Minor Way", C_MIN))).toBe(true);
+  });
+});
+
+describe("sentence", () => {
+  it("closes a message that has no full stop, so its fix can follow", () => {
+    expect(sentence("No YouTube links in the text")).toBe("No YouTube links in the text.");
+    expect(sentence("Arrangement Record is on. ")).toBe("Arrangement Record is on.");
+    expect(sentence("Live is busy…")).toBe("Live is busy…");
+  });
+});
+
+describe("shortReason", () => {
+  it("keeps what a cell can hold of the engine's words for a failed job", () => {
+    expect(shortReason("This video is age-restricted and YouTube asks to sign in")).toBe("Age-restricted");
+    expect(shortReason("This video is private")).toBe("Private");
+    expect(shortReason("The download failed: no connection to YouTube")).toBe("No connection to YouTube");
+    expect(shortReason("YouTube asks to confirm this is not a bot")).toBe("YouTube asks to confirm this is not a bot");
   });
 });

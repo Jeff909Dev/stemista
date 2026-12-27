@@ -9,12 +9,17 @@ import type { View } from "./view";
 
 export type TempoTarget = "live" | "song";
 export type Method = "print" | "warp";
-/** KEY LOCK's TARGET: Live's key (or, without one, the producer's pick), or the song's own. */
-export type KeyTarget = "live" | "original";
+/** The key to play in: Live's (or, while Live says none, the producer's pick), the producer's pick, or the song's own. */
+export type KeyTarget = "live" | "pick" | "original";
 export type SendTarget = "arrangement" | "session";
 export type SendStart = "afterLast" | "bar1" | "playhead";
 /** SEND SONG / LOOP: what both ways out take, the whole song or the loop drawn on the ruler. */
 export type SendRange = "song" | "loop";
+
+/** What the screen keeps of a song while another one is on it: its loop, what SEND takes, its view, its shift and its start mark. */
+export type Kept = { loop: boolean; loopRegion: Region | null; sendRange: SendRange; view: View | null; shift: number | null; cueBeat: number | null };
+/** How many songs a set keeps that way; the ones left longest ago go first. */
+export const KEPT_MAX = 64;
 
 export type Options = {
   /** The song on screen; null before one is picked. */
@@ -22,7 +27,7 @@ export type Options = {
   tempoTarget: TempoTarget;
   method: Method;
   keyTarget: KeyTarget;
-  /** The key to play in when Live does not say one (no bridge, or Live's Scale off). */
+  /** The key the producer picked: played with PICK, and with LIVE while Live says none (no bridge, or its Scale off). */
   manualKey: Key | null;
   /** SHIFT −/+: semitones that replace the key match's move, or null for the match. */
   shift: number | null;
@@ -46,8 +51,10 @@ export type Options = {
   locators: boolean;
   target: SendTarget;
   start: SendStart;
-  /** SEND LOOP acts as SONG while no loop is drawn, and comes back when one is. */
+  /** Drawing a loop, or turning LOOP on, picks "loop": what is lit is what leaves. "loop" acts as "song" while none is drawn. */
   sendRange: SendRange;
+  /** The songs left, by id: each comes back as it was. A ready song that is not here was never opened. */
+  kept: Record<string, Kept>;
 };
 
 export const DEFAULT_OPTIONS: Options = {
@@ -73,7 +80,14 @@ export const DEFAULT_OPTIONS: Options = {
   target: "arrangement",
   start: "bar1",
   sendRange: "song",
+  kept: {},
 };
+
+/** `kept` with `id` as the song left last, no longer than KEPT_MAX. */
+export function keepSong(kept: Options["kept"], id: string, what: Kept): Options["kept"] {
+  const entries = Object.entries(kept).filter(([k]) => k !== id);
+  return Object.fromEntries([...entries, [id, what] as const].slice(-KEPT_MAX));
+}
 
 /** savedUi's version: a set saved by a later build with another shape falls back to the defaults. */
 export const SAVED_UI_VERSION = 1;
@@ -90,6 +104,17 @@ const viewOf = (v: unknown): View | null => (isRecord(v) && num(v.startBeat) && 
 const keyOf = (v: unknown): Key | null =>
   isRecord(v) && Number.isInteger(v.root) && (v.mode === "major" || v.mode === "minor") ? { root: mod12(v.root as number), mode: v.mode } : null;
 
+const shiftOf = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= SHIFT_MIN && v <= SHIFT_MAX ? v : null);
+const keptOf = (v: unknown): Options["kept"] =>
+  isRecord(v)
+    ? Object.fromEntries(
+        Object.entries(v)
+          .filter((e): e is [string, Record<string, unknown>] => isRecord(e[1]))
+          .slice(-KEPT_MAX)
+          .map(([id, k]) => [id, { loop: bool(k.loop, false), loopRegion: regionOf(k.loopRegion), sendRange: pick(k.sendRange, ["song", "loop"] as const, k.loop === true ? "loop" : "song"), view: viewOf(k.view), shift: shiftOf(k.shift), cueBeat: num(k.cueBeat) ? k.cueBeat : null }]),
+      )
+    : {};
+
 /**
  * The options a Live set saved, field by field: what is missing or malformed takes its default, so a
  * set saved by an older build still opens. Null when there is nothing of ours to read.
@@ -98,14 +123,13 @@ export function parseSavedUi(saved: Record<string, unknown> | null): Options | n
   if (!saved || saved.v !== SAVED_UI_VERSION || !isRecord(saved.options)) return null;
   const o = saved.options;
   const d = DEFAULT_OPTIONS;
-  const shift = typeof o.shift === "number" && Number.isInteger(o.shift) && o.shift >= SHIFT_MIN && o.shift <= SHIFT_MAX ? o.shift : null;
   return {
     songId: typeof o.songId === "string" ? o.songId : null,
     tempoTarget: pick(o.tempoTarget, ["live", "song"] as const, d.tempoTarget),
     method: pick(o.method, ["print", "warp"] as const, d.method),
-    keyTarget: pick(o.keyTarget, ["live", "original"] as const, d.keyTarget),
+    keyTarget: pick(o.keyTarget, ["live", "pick", "original"] as const, d.keyTarget),
     manualKey: keyOf(o.manualKey),
-    shift,
+    shift: shiftOf(o.shift),
     formant: bool(o.formant, d.formant),
     pitchDrums: bool(o.pitchDrums, d.pitchDrums),
     launch: pick(o.launch, ["now", "beat", "bar"] as const, d.launch),
@@ -122,6 +146,7 @@ export function parseSavedUi(saved: Record<string, unknown> | null): Options | n
     target: pick(o.target, ["arrangement", "session"] as const, d.target),
     start: pick(o.start, ["afterLast", "bar1", "playhead"] as const, d.start),
     sendRange: pick(o.sendRange, ["song", "loop"] as const, d.sendRange),
+    kept: keptOf(o.kept),
   };
 }
 

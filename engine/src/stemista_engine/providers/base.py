@@ -60,8 +60,8 @@ class Tracked:
 class Provider(Protocol):
     name: str
 
-    def expand(self, link: Link) -> list[tuple[str, str | None]]:
-        """A link's videos as (watch url, title or None); a playlist expands."""
+    def expand(self, link: Link, limit: int) -> tuple[list[tuple[str, str | None]], int]:
+        """A link's videos as (watch url, title or None) and how many it left out: a playlist gives its first `limit`."""
 
     def download(self, url: str, work: Path, ctl: Control) -> Downloaded: ...
 

@@ -13,6 +13,11 @@ export function auditPage() {
       const parts = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
       out.push({ r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 ? parts[3] : 1 });
     }
+    // What color-mix() computes to: "color(srgb 0.07 0.13 0.14)", channels from 0 to 1.
+    for (const m of css.matchAll(/color\(srgb ([^)]+)\)/g)) {
+      const parts = m[1].split(/[\s/]+/).filter(Boolean).map(Number);
+      out.push({ r: parts[0] * 255, g: parts[1] * 255, b: parts[2] * 255, a: parts.length > 3 ? parts[3] : 1 });
+    }
     return out;
   };
   const hsl = ({ r, g, b }) => {
@@ -115,7 +120,7 @@ export function auditPage() {
   };
   const texts = [];
   for (const el of document.querySelectorAll("body *")) {
-    if (!ownText(el) || !visible(el) || !onTop(el)) continue;
+    if (!ownText(el) || !visible(el) || !onTop(el) || el.classList.contains("sr-only")) continue;
     const cs = getComputedStyle(el);
     const [fg] = parseColors(cs.color);
     if (!fg) continue;
@@ -144,7 +149,10 @@ export function auditPage() {
   for (const el of document.querySelectorAll("body *")) {
     if (!ownText(el) || !visible(el)) continue;
     const cs = getComputedStyle(el);
+    if (el.classList.contains("sr-only")) continue;
     const cutX = el.scrollWidth > el.clientWidth + 1 && cs.overflowX !== "visible";
+    // Lines past a clamp, or below a box that hides them.
+    if (el.scrollHeight > el.clientHeight + 3 && cs.overflowY === "hidden" && cs.display !== "inline" && el.clientHeight > 0) clipped.push(`${describe(el)} lines cut (${el.scrollHeight} in ${el.clientHeight})`);
     if (!cutX) continue;
     if (cs.textOverflow === "ellipsis") truncated.push(`${describe(el)} ${el.scrollWidth} in ${el.clientWidth}`);
     else clipped.push(`${describe(el)} text cut`);

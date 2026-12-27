@@ -9,8 +9,10 @@ export type Region = { startBeat: number; endBeat: number };
 
 /** A press that moves less than this, in pixels, is a click. */
 export const CLICK_PX = 4;
-/** An edge grabs within this many pixels of it. */
-export const EDGE_PX = 6;
+/** With a loop already drawn a press must move this far to draw another, so a shaky click never replaces it. */
+export const REDRAW_PX = 12;
+/** An edge grabs within this many pixels of it, either side. */
+export const EDGE_PX = 10;
 /** Under this many bars on screen, loops snap to beats instead of bars. */
 export const BEAT_SNAP_BARS = 4;
 
@@ -52,19 +54,43 @@ export function moveRegion(r: Region, delta: number, unit: number, e: Extent): R
 /** One bar as a region: a double-click on the ruler. */
 export const barRegion = (bar: number): Region => ({ startBeat: (bar - 1) * BEATS_PER_BAR, endBeat: bar * BEATS_PER_BAR });
 
-/** What a press at `beat` takes hold of: an edge (within `edgeBeats`), the body, or nothing. */
-export function hitRegion(r: Region | null, beat: number, edgeBeats: number): "start" | "end" | "body" | null {
+/** Half the loop, from its start: down to one beat; null when it cannot be halved. */
+export function halveRegion(r: Region): Region | null {
+  const length = Math.floor((r.endBeat - r.startBeat) / 2);
+  return length >= 1 ? { startBeat: r.startBeat, endBeat: r.startBeat + length } : null;
+}
+
+/** Twice the loop, from its start; null when the song ends before it. */
+export function doubleRegion(r: Region, e: Extent): Region | null {
+  const endBeat = r.startBeat + (r.endBeat - r.startBeat) * 2;
+  return endBeat <= e.endBeat ? { startBeat: r.startBeat, endBeat } : null;
+}
+
+/** The loop moved by its own length, back (-1) or on (1): the next 8 bars; null past the song's ends. */
+export function jumpRegion(r: Region, dir: 1 | -1, e: Extent): Region | null {
+  const by = (r.endBeat - r.startBeat) * dir;
+  const next = { startBeat: r.startBeat + by, endBeat: r.endBeat + by };
+  return next.startBeat >= e.startBeat && next.endBeat <= e.endBeat ? next : null;
+}
+
+/**
+ * What a press at `beat` takes hold of: an edge (within `edgeBeats`, and never more than a third of a
+ * short loop, so its body stays in reach), the body, or nothing.
+ */
+export function hitRegion(r: Region | null, beat: number, maxEdgeBeats: number): "start" | "end" | "body" | null {
   if (!r) return null;
+  const inside = beat > r.startBeat && beat < r.endBeat;
+  const edgeBeats = inside ? Math.min(maxEdgeBeats, (r.endBeat - r.startBeat) / 3) : maxEdgeBeats;
   const toStart = Math.abs(beat - r.startBeat);
   const toEnd = Math.abs(beat - r.endBeat);
   if (toStart <= edgeBeats && toStart <= toEnd) return "start";
   if (toEnd <= edgeBeats) return "end";
-  if (beat > r.startBeat && beat < r.endBeat) return "body";
+  if (inside) return "body";
   return null;
 }
 
-/** A press and its release, `dx` pixels apart: a click or a drag. */
-export const gestureOf = (dx: number): "click" | "drag" => (Math.abs(dx) < CLICK_PX ? "click" : "drag");
+/** A press and its release, `dx` pixels apart: a click or a drag. With a loop drawn, a drag needs more. */
+export const gestureOf = (dx: number, hasLoop = false): "click" | "drag" => (Math.abs(dx) < (hasLoop ? REDRAW_PX : CLICK_PX) ? "click" : "drag");
 
 /** bar.beat of a song beat, each from 1: beat 128 is "33.1". */
 const position = (beat: number): string => `${Math.floor(beat / BEATS_PER_BAR) + 1}.${Math.floor(((beat % BEATS_PER_BAR) + BEATS_PER_BAR) % BEATS_PER_BAR) + 1}`;
@@ -75,7 +101,7 @@ export function lengthLabel(r: Region): string {
   return beats % BEATS_PER_BAR === 0 ? `${beats / BEATS_PER_BAR} ${beats === BEATS_PER_BAR ? "bar" : "bars"}` : `${beats} ${beats === 1 ? "beat" : "beats"}`;
 }
 
-/** "33–48 · 16 bars": the bars it holds and its length, as LOOP reads it out (the same words as SEND LOOP). */
+/** "33–48 · 16 bars": the bars it holds and its length. */
 export const regionLabel = (r: Region): string => `${barsLabel(r)} · ${lengthLabel(r)}`;
 
 /**

@@ -1,6 +1,6 @@
 [project]
 name = "stemista-engine"
-version = "0.2.0"
+version = "0.3.0"
 description = "Stemista's local engine: jobs, download, separation, analysis, render and the Live bridge client, on 127.0.0.1:9882"
 license = "AGPL-3.0-only"
 requires-python = ">=3.11,<3.13"

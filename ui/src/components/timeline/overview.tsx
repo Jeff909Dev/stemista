@@ -1,38 +1,36 @@
-import type { TempoPoint } from "@shared/engine-api";
+import { STEM_COLORS, type StemId } from "@shared/contract";
 import { memo, useEffect, useRef, type PointerEvent } from "react";
 import type { Region } from "../../domain/loop";
-import { tempoMap, MAP_HEIGHT } from "../../domain/tempo-map";
 import { centreOn, fitView, FREE_LABEL_MIN_PX, xOfBeat, type Extent, type View } from "../../domain/view";
 import { waveColumns, type PeakSource } from "../../domain/waves";
 import { useApp, useTransport } from "../../state/use-app";
 import { capturePointer, prepareCanvas, useSize } from "./use-size";
 
-const WAVE = "#2c2c34";
-const CURVE = "#a3acc0";
-const CHECK = "#cfcfd6";
+const HATCH = "#3c3c46";
+const SILENT = "#34343b";
+/** Above and under the stems' lines, CSS px. */
+const PAD = 4;
+
+type OverviewStem = { stem: StemId; source: PeakSource; sounds: boolean };
 
 type Props = {
   extent: Extent;
   view: View;
-  sources: PeakSource[];
-  curve: readonly TempoPoint[];
-  bars: number;
-  targetBpm: number | null;
-  checkBar: number | null;
+  stems: OverviewStem[];
   loop: Region | null;
   loopOn: boolean;
   playing: boolean;
   /** The engine's free-tempo bar ranges (Analysis.freeBars). */
   free: [number, number][];
+  enabled: boolean;
 };
 
 /**
- * The whole song at a glance, where the TEMPO MAP now lives in context: the stems summed, faint; the
- * song's tempo bar by bar against the target tempo (teal); the bar GRID CHECK measured worst; the
- * loop; the playhead; and the bright window of what the lanes show, which drags to scroll, or jumps
- * where a press lands.
+ * The whole song at a glance: one thin line of music per stem, in its lane's colour, so where the vocal
+ * comes in or the drums drop out reads at once; the loop; the playhead; and the bright window of what
+ * the lanes show, which drags to scroll, or jumps where a press lands.
  */
-export const Overview = memo(function Overview({ extent, view, sources, curve, bars, targetBpm, checkBar, loop, loopOn, playing, free }: Props) {
+export const Overview = memo(function Overview({ extent, view, stems, loop, loopOn, playing, free, enabled }: Props) {
   const { actions } = useApp();
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -45,23 +43,15 @@ export const Overview = memo(function Overview({ extent, view, sources, curve, b
     const frame = requestAnimationFrame(() => {
       const ctx = prepareCanvas(el, width, height);
       if (!ctx) return;
-      // The stems summed: each column's loudest stem.
-      const cols = new Float32Array(Math.floor(width));
-      for (const src of sources) {
-        const c = waveColumns(src, whole, width);
-        for (let i = 0; i < cols.length; i++) cols[i] = Math.max(cols[i] ?? 0, c[i] ?? 0);
-      }
-      // FREE bars: a step darker, hatched a tone above the bar ticks, under everything else.
+      // FREE bars, hatched under everything else.
       for (const [a, b] of free) {
         const x0 = xOfBeat(whole, (a - 1) * 4, width);
         const x1 = xOfBeat(whole, b * 4, width);
-        ctx.fillStyle = "#060607";
-        ctx.fillRect(x0, 0, x1 - x0, height);
         ctx.save();
         ctx.beginPath();
         ctx.rect(x0, 0, x1 - x0, height);
         ctx.clip();
-        ctx.strokeStyle = "#3c3c46";
+        ctx.strokeStyle = HATCH;
         ctx.lineWidth = 1;
         for (let x = x0 - height; x < x1; x += 5) {
           ctx.beginPath();
@@ -71,53 +61,31 @@ export const Overview = memo(function Overview({ extent, view, sources, curve, b
         }
         ctx.restore();
       }
-      // The stems summed, one filled shape.
-      const mid = height / 2;
-      ctx.fillStyle = WAVE;
-      ctx.beginPath();
-      ctx.moveTo(0, mid);
-      for (let x = 0; x < cols.length; x++) ctx.lineTo(x + 0.5, mid - Math.max(0.5, (cols[x] ?? 0) * (mid - 2)));
-      for (let x = cols.length - 1; x >= 0; x--) ctx.lineTo(x + 0.5, mid + Math.max(0.5, (cols[x] ?? 0) * (mid - 2)));
-      ctx.closePath();
-      ctx.fill();
+      const line = (height - 2 * PAD) / Math.max(1, stems.length);
+      stems.forEach(({ stem, source, sounds }, i) => {
+        const cols = waveColumns(source, whole, width);
+        const mid = PAD + line * (i + 0.5);
+        const reach = line / 2 - 0.5;
+        ctx.fillStyle = sounds ? STEM_COLORS[stem] : SILENT;
+        for (let x = 0; x < cols.length; x++) {
+          const beat = whole.startBeat + (x / width) * whole.beats;
+          ctx.globalAlpha = !loop || !loopOn || (beat >= loop.startBeat && beat < loop.endBeat) ? 0.85 : 0.4;
+          const h = Math.max(0.25, (cols[x] ?? 0) * reach);
+          ctx.fillRect(x, mid - h, 1, h * 2);
+        }
+      });
+      ctx.globalAlpha = 1;
       if (loop) {
         const x0 = xOfBeat(whole, loop.startBeat, width);
         const x1 = xOfBeat(whole, loop.endBeat, width);
         ctx.fillStyle = loopOn ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.04)";
         ctx.fillRect(x0, 0, x1 - x0, height);
-      }
-      // The tempo, bar by bar, scaled to the bars outside FREE (their drift is the song's): FREE
-      // stretches are drawn dimmer and held inside the strip.
-      if (curve.length) {
-        const isFree = (bar: number) => free.some(([a, b]) => bar >= a && bar <= b);
-        const held = curve.filter((p) => !isFree(p.bar));
-        const map = tempoMap(held.length ? held : curve, bars, targetBpm);
-        const y = (v: number) => Math.max(1, Math.min(height - 1, 3 + (v / MAP_HEIGHT) * (height - 6)));
-        const points = [...curve].sort((a, b) => a.bar - b.bar);
-        const at = (p: TempoPoint): [number, number] => [xOfBeat(whole, (p.bar - 0.5) * 4, width), y(((map.top - p.bpm) / (map.top - map.bottom)) * MAP_HEIGHT)];
-        ctx.lineWidth = 1.25;
-        for (let i = 1; i < points.length; i++) {
-          const p0 = points[i - 1]!;
-          const p1 = points[i]!;
-          ctx.strokeStyle = isFree(p0.bar) || isFree(p1.bar) ? "#4c505c" : CURVE;
-          ctx.beginPath();
-          ctx.moveTo(...at(p0));
-          ctx.lineTo(...at(p1));
-          ctx.stroke();
-        }
-        if (targetBpm !== null) {
-          ctx.fillStyle = "#2fc6b4";
-          ctx.fillRect(0, Math.round(y(map.lock.y)) - 0.5, width, 1.5);
-        }
-      }
-      if (checkBar !== null) {
-        const x = Math.round(xOfBeat(whole, (checkBar - 1) * 4, width));
-        ctx.fillStyle = CHECK;
-        for (let yy = 0; yy < height; yy += 4) ctx.fillRect(x, yy, 1, 2);
+        ctx.fillStyle = loopOn ? "#e6e6ea" : "#6a6a73";
+        ctx.fillRect(x0, 0, Math.max(2, x1 - x0), 2);
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [sources, whole.startBeat, whole.beats, curve, bars, targetBpm, checkBar, loop, loopOn, free, width, height]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [stems, whole.startBeat, whole.beats, loop, loopOn, free, width, height]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pct = (beat: number) => `${((beat - whole.startBeat) / whole.beats) * 100}%`;
   const drag = useRef<{ offset: number } | null>(null);
@@ -126,7 +94,7 @@ export const Overview = memo(function Overview({ extent, view, sources, curve, b
     return whole.startBeat + (r.width > 0 ? ((e.clientX - r.left) / r.width) * whole.beats : 0);
   };
   const onDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !enabled) return;
     const beat = beatAt(e);
     const inside = beat >= view.startBeat && beat <= view.startBeat + view.beats;
     // A press outside the window brings it there; then, as inside, the window follows the drag.
@@ -159,15 +127,15 @@ export const Overview = memo(function Overview({ extent, view, sources, curve, b
       onPointerMove={onMove}
       onPointerUp={onUp}
       onPointerCancel={onUp}
-      className="relative min-w-0 cursor-pointer touch-none overflow-hidden rounded-r-[var(--stp-radius-sm)]"
-      style={{ background: "var(--display)" }}
+      className="relative min-w-0 flex-1 touch-none overflow-hidden"
+      style={{ background: "var(--display)", cursor: enabled ? "pointer" : "default" }}
     >
       <canvas ref={canvas} aria-hidden="true" className="absolute inset-0 h-full w-full" />
       {free.map(([a, b]) => (
         <span
           key={`${a}-${b}`}
           data-free-bars={`${a}-${b}`}
-          title={`FREE, bars ${a}–${b}: no drum hit holds the grid here, so the time map follows a smooth tempo curve. The song's tempo, drift and grid confidence describe the other bars.`}
+          title={`FREE, bars ${a}–${b}: no drums hold the grid here, so it follows the music's own tempo`}
           className="absolute top-0 bottom-0 overflow-hidden"
           style={{ left: pct((a - 1) * 4), width: `${(((b - a + 1) * 4) / whole.beats) * 100}%` }}
         >
@@ -178,12 +146,12 @@ export const Overview = memo(function Overview({ extent, view, sources, curve, b
           )}
         </span>
       ))}
-      <div
+      {enabled && <div
         aria-hidden="true"
         data-overview-window
         className="pointer-events-none absolute top-0 bottom-0 rounded-[1px]"
-        style={{ left: pct(view.startBeat), width: `${(view.beats / whole.beats) * 100}%`, background: "rgba(255,255,255,0.06)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.7)" }}
-      />
+        style={{ left: pct(view.startBeat), width: `${(view.beats / whole.beats) * 100}%`, background: "rgba(255,255,255,0.06)", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.8)" }}
+      />}
       {playing && <OverviewPlayhead whole={whole} />}
     </div>
   );

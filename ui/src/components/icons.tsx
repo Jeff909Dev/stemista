@@ -1,90 +1,73 @@
-// The mock-up's icons, drawn as it draws them. Each is decorative: its button carries the label.
+// Every icon of the window, drawn on one 12 px box in one 1.4 px round stroke and inked by its control
+// (currentColor). Each is decorative: its button carries the name.
 
-type IconProps = { color?: string; className?: string };
+import type { ReactNode } from "react";
 
 /** The mark: a stem splitting in three, in a rounded square. */
-export function Mark({ size = 28, className = "" }: { size?: number; className?: string }) {
+export function Mark({ size = 24 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke="var(--accent)" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>
+    <svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke="var(--accent)" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <rect x="2" y="2" width="16" height="16" rx="3" strokeWidth="2" />
       <path d="M5.2 10h2.6M7.8 10l3-3.2h3.6M7.8 10h6.6M7.8 10l3 3.2h3.6" strokeWidth="1.6" />
     </svg>
   );
 }
 
-export const Chevron = ({ color = "var(--st-label)", className = "" }: IconProps) => (
-  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke={color} strokeWidth="1.5" aria-hidden="true" className={className}>
-    <path d="M3 4.5l3 3 3-3" />
+const Line = ({ children, size = 12 }: { children: ReactNode; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
+    {children}
   </svg>
 );
 
-export const Plus = ({ color = "var(--foreground)" }: IconProps) => (
-  <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke={color} strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-    <path d="M6 2v8M2 6h8" />
+export const Chevron = () => <Line><path d="M3 4.5l3 3 3-3" /></Line>;
+export const Left = () => <Line><path d="M7.5 3l-3 3 3 3" /></Line>;
+export const Right = () => <Line><path d="M4.5 3l3 3-3 3" /></Line>;
+export const Plus = ({ size }: { size?: number }) => <Line size={size}><path d="M6 2v8M2 6h8" /></Line>;
+export const Minus = () => <Line><path d="M2 6h8" /></Line>;
+export const Close = () => <Line><path d="M3 3l6 6M9 3l-6 6" /></Line>;
+export const Retry = () => <Line><path d="M9.6 4.4A4 4 0 1 0 10 6.6M10 2v2.6H7.4" /></Line>;
+/** The loop before this one, back. */
+export const Undo = () => <Line><path d="M4.5 2L2 4.5 4.5 7M2 4.5h5a2.75 2.75 0 0 1 0 5.5H4.5" /></Line>;
+export const Folder = () => <Line size={14}><path d="M1.2 2.8h3.2L5.6 4h5.2v5.4H1.2z" /></Line>;
+export const Search = () => <Line><circle cx="5.2" cy="5.2" r="3.4" /><path d="M7.8 7.8L10.4 10.4" /></Line>;
+/** A stem that goes to Live. */
+export const Check = () => <Line><path d="M2.4 6.4L4.9 9l4.8-6" /></Line>;
+
+export const PlayIcon = () => (
+  <svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true">
+    <path d="M1.5 1v14L13 8z" fill="currentColor" />
   </svg>
 );
 
-export const PlayIcon = ({ color = "var(--foreground)" }: IconProps) => (
-  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-    <path d="M3 1.8v8.4L10 6z" fill={color} />
+export const StopIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+    <rect width="14" height="14" rx="1" fill="currentColor" />
   </svg>
 );
 
-export const StopIcon = ({ color = "var(--foreground)" }: IconProps) => (
-  <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-    <rect x="2" y="2" width="8" height="8" rx="1" fill={color} />
+/** Stems sounding, on the row's cell of the song they belong to. */
+export const Sounding = () => (
+  <svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" className="shrink-0">
+    <rect x="0.5" y="4" width="2" height="6" />
+    <rect x="4" y="0.5" width="2" height="9.5" />
+    <rect x="7.5" y="2.5" width="2" height="7.5" />
   </svg>
 );
 
-export const Grip = ({ color = "var(--st-dim)" }: IconProps) => (
-  <svg width="10" height="12" viewBox="0 0 10 12" fill={color} aria-hidden="true">
-    <circle cx="3" cy="2.5" r="1.1" />
-    <circle cx="7" cy="2.5" r="1.1" />
-    <circle cx="3" cy="6" r="1.1" />
-    <circle cx="7" cy="6" r="1.1" />
-    <circle cx="3" cy="9.5" r="1.1" />
-    <circle cx="7" cy="9.5" r="1.1" />
+export const Grip = () => (
+  <svg width="10" height="12" viewBox="0 0 10 12" fill="currentColor" aria-hidden="true" className="shrink-0">
+    {[2.5, 6, 9.5].map((y) => (
+      <g key={y}>
+        <circle cx="3" cy={y} r="1.1" />
+        <circle cx="7" cy={y} r="1.1" />
+      </g>
+    ))}
   </svg>
 );
 
-export const Left = ({ color = "var(--foreground)" }: IconProps) => (
-  <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke={color} strokeWidth="1.6" aria-hidden="true">
-    <path d="M6.5 2L3.5 5l3 3" />
-  </svg>
-);
-
-export const Right = ({ color = "var(--foreground)" }: IconProps) => (
-  <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke={color} strokeWidth="1.6" aria-hidden="true">
-    <path d="M3.5 2l3 3-3 3" />
-  </svg>
-);
-
-export const Minus = ({ color = "var(--foreground)" }: IconProps) => (
-  <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke={color} strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-    <path d="M2 5h6" />
-  </svg>
-);
-
-export const SmallPlus = ({ color = "var(--foreground)" }: IconProps) => (
-  <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke={color} strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
-    <path d="M2 5h6M5 2v6" />
-  </svg>
-);
-
-export const Export = ({ color = "var(--foreground)" }: IconProps) => (
-  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke={color} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M8 2v8M4.5 6.5L8 10l3.5-3.5M3 13h10" />
-  </svg>
-);
-
-export const ArrowRight = ({ color = "var(--st-label)" }: IconProps) => (
-  <svg width="16" height="12" viewBox="0 0 16 12" fill="none" stroke={color} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+/** From the song's value to the one it plays at. */
+export const ArrowRight = () => (
+  <svg width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="var(--st-label)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d="M1 6h13M10 2l4 4-4 4" />
-  </svg>
-);
-
-export const Close = ({ color = "var(--st-label)" }: IconProps) => (
-  <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke={color} strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
-    <path d="M1.5 1.5l5 5M6.5 1.5l-5 5" />
   </svg>
 );

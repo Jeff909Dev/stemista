@@ -30,7 +30,7 @@ export type KeyPlan = {
 
 export function planKey(songKey: Key, options: Pick<Options, "keyTarget" | "manualKey" | "shift">, live: LiveState | null): KeyPlan {
   const fromLive = options.keyTarget === "live" ? liveKey(live) : null;
-  const manual = options.keyTarget === "live" && !fromLive ? options.manualKey : null;
+  const manual = options.keyTarget !== "original" && !fromLive ? options.manualKey : null;
   const from: KeyPlan["from"] = fromLive ? "live" : manual ? "manual" : "original";
   const target = fromLive ?? manual ?? songKey;
   const auto = from === "original" ? 0 : keyShift(songKey, target);

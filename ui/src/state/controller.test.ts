@@ -4,7 +4,8 @@ import { createMockPlugin, type MockPlugin } from "../bridge/mock";
 import type { SceneName } from "../bridge/mock/scenes";
 import { createController, type Controller, type Pace } from "./controller";
 import { FAST, until } from "./test-pace";
-import { keyPlanOf, sendBlock, songOf } from "./derive";
+import { dragSource, keyPlanOf, playBpmOf, sendBlock, setsLiveTo, soloOf, songOf, startMark } from "./derive";
+import { lockStatus } from "./lock-status";
 
 const running: { plugin: MockPlugin; controller: Controller }[] = [];
 afterEach(() => {
@@ -14,8 +15,8 @@ afterEach(() => {
   });
 });
 
-function start(scene: SceneName, pace: Partial<Pace> = {}) {
-  const plugin = createMockPlugin({ scene, latency: 0, tickMs: 0 });
+function start(scene: SceneName, pace: Partial<Pace> = {}, over: { hostless?: boolean } = {}) {
+  const plugin = Object.assign(createMockPlugin({ scene, latency: 0, tickMs: 0 }), over);
   const controller = createController(plugin, { ...FAST, ...pace });
   controller.start();
   running.push({ plugin, controller });
@@ -47,12 +48,13 @@ describe("controller", () => {
     const { plugin, state, of, actions } = start("stopped");
     plugin.advance(0);
     await until(() => state().hydrated && !!songOf(state()), "the song");
+    actions.setOptions({ sendRange: "song" });
     actions.toggleMute("bass");
     await until(() => of("stems.load").length === 1, "stems.load");
     const load = of("stems.load")[0]!;
     expect(load).toMatchObject({ songId: "song-night-shift", bpm: 124, firstBeat: -4 });
     expect(load.files.map((f) => f.stem)).toEqual(["vocals", "drums", "bass", "other"]);
-    await until(() => of("stems.mix").length === 4, "the mix after the load");
+    await until(() => of("stems.mix").length === 6, "every stem's mix after the load");
     expect(of("stems.mix").find((m) => m.stem === "bass")).toMatchObject({ mute: true, solo: false });
     expect(of("stems.loop").at(-1)).toEqual({ type: "stems.loop", loop: { startBeat: 128, endBeat: 192 } });
     expect(of("drag.set").at(-1)?.items).toEqual(load.files.map((f) => ({ id: f.stem, file: f.file, label: f.stem.toUpperCase() })));
@@ -61,7 +63,7 @@ describe("controller", () => {
   it("waits for Live's tempo to rest 600 ms (here 40) before it renders again, and keeps the mix", async () => {
     const { plugin, state, of, engine, actions } = start("stopped", { render: 60 });
     plugin.advance(0);
-    await until(() => of("stems.load").length === 1, "the first load");
+    await until(() => !!state().loaded, "the first load");
     actions.toggleSolo("vocals");
     for (const bpm of [125, 126, 127, 128]) {
       plugin.setHost({ bpm });
@@ -131,6 +133,7 @@ describe("controller", () => {
     const { state, engine, actions } = start("ready");
     await until(() => sendBlock(state()) === null, "sendable");
     actions.toggleSend("drums");
+    actions.setOptions({ sendRange: "song" });
     await actions.sendToLive();
     expect(engine("POST", /\/send$/)[0]?.body).toMatchObject({ bpm: 124, shift: 3, method: "print", stems: ["vocals", "bass", "other"], target: "arrangement", start: "bar1", tempo: "live", atSelected: true, fullMix: true, locators: false });
     expect(state().send).toMatchObject({ status: "sent", result: { tracks: 4, clips: 4, startBeat: 4 } });
@@ -142,7 +145,7 @@ describe("controller", () => {
     expect(await actions.addLinks("https://youtu.be/new1234567\nhttps://youtu.be/new7654321")).toBe(true);
     expect(engine("POST", /^\/jobs$/)[0]?.body).toEqual({ text: "https://youtu.be/new1234567\nhttps://youtu.be/new7654321", layout: 4, quality: "best" });
     expect(await actions.addLinks("nothing here")).toBe(false);
-    expect(state().links.error?.message).toBe("No YouTube link in what you pasted.");
+    expect(state().links.error?.message).toBe("No YouTube links in the text");
     await actions.retryJob("job-warehouse");
     await actions.removeJob("job-soulful");
     await actions.clearDone();
@@ -214,5 +217,283 @@ describe("controller", () => {
     actions.setOptions({ loop: false, loopRegion: null, view: { startBeat: 130, beats: 40 } });
     actions.toggleLoop();
     expect(state().options).toMatchObject({ loop: true, loopRegion: { startBeat: 132, endBeat: 168 } });
+  });
+
+  it("drawing a loop makes it what leaves; LOOP off, or a click outside it, goes back to the song", async () => {
+    const { plugin, state, actions } = start("loop-gone");
+    plugin.advance(0);
+    await until(() => !!state().loaded, "the load");
+    actions.setLoopRegion({ startBeat: 160, endBeat: 176 });
+    expect(state().options).toMatchObject({ loop: true, sendRange: "loop" });
+    actions.toggleLoop();
+    expect(state().options).toMatchObject({ loop: false, sendRange: "song", loopRegion: { startBeat: 160, endBeat: 176 } });
+    actions.toggleLoop();
+    // Inside the loop a click moves nothing it holds; outside, it leaves the loop and marks the start.
+    actions.cue(164);
+    expect(state().options).toMatchObject({ loop: true, sendRange: "loop" });
+    expect(startMark(state())).toBe(160);
+    actions.cue(200);
+    expect(state().options).toMatchObject({ loop: false, sendRange: "song", loopRegion: { startBeat: 160, endBeat: 176 } });
+    expect(startMark(state())).toBe(200);
+  });
+
+  it("a click inside the loop while it plays starts from there, and the loop goes on", async () => {
+    const { plugin, state, of, actions } = start("ready");
+    plugin.advance(0);
+    await until(() => !!state().loaded, "the load");
+    actions.cue(144);
+    expect(of("stems.play").at(-1)).toMatchObject({ fromBeat: 144 });
+    expect(state().options.loop).toBe(true);
+  });
+
+  it("½, ×2, ‹ and › change the loop from its start or by its length, the lanes follow, and the one before comes back", async () => {
+    const { plugin, state, actions } = start("stopped");
+    plugin.advance(0);
+    await until(() => !!state().loaded, "the load");
+    const loop = () => state().options.loopRegion;
+    actions.halveLoop();
+    expect(loop()).toEqual({ startBeat: 128, endBeat: 160 });
+    actions.doubleLoop();
+    actions.jumpLoop(1);
+    expect(loop()).toEqual({ startBeat: 192, endBeat: 256 });
+    // Bars 49 to 64 were off the screen's right edge (bar 52): the view moved on by the loop's length.
+    expect(state().options.view).toEqual({ startBeat: 176, beats: 96 });
+    actions.jumpLoop(-1);
+    expect(loop()).toEqual({ startBeat: 128, endBeat: 192 });
+    actions.lastLoop();
+    expect(loop()).toEqual({ startBeat: 192, endBeat: 256 });
+    actions.lastLoop();
+    expect(loop()).toEqual({ startBeat: 128, endBeat: 192 });
+  });
+
+  it("keeps each song as it was left: its loop, view, shift and start mark", async () => {
+    const { plugin, state, actions } = start("six-stems");
+    plugin.advance(0);
+    await until(() => !!state().loaded && Object.keys(state().songs).length === 2, "the songs");
+    actions.setLoopRegion({ startBeat: 64, endBeat: 80 });
+    actions.setOptions({ shift: 2 });
+    const view = state().options.view;
+    actions.selectSong("song-night-shift");
+    expect(state().options).toMatchObject({ songId: "song-night-shift", loop: false, loopRegion: null, view: null, shift: null, sendRange: "song" });
+    actions.cue(40);
+    actions.selectSong("song-chord-memory");
+    expect(state().options).toMatchObject({ loop: true, loopRegion: { startBeat: 64, endBeat: 80 }, view, shift: 2, sendRange: "loop" });
+    actions.selectSong("song-night-shift");
+    expect(startMark(state())).toBe(40);
+  });
+
+  it("STOP stops the last song while the one just picked is on screen", async () => {
+    const { plugin, state, of, actions } = start("six-stems", { render: 10_000 });
+    plugin.advance(0);
+    await until(() => state().plugin?.player?.status === "playing" && Object.keys(state().songs).length === 2, "the stems playing");
+    actions.selectSong("song-night-shift");
+    actions.togglePlay();
+    expect(of("stems.stop")).toHaveLength(1);
+  });
+
+  it("taking the song on screen off the row shows the next one ready", async () => {
+    const { plugin, state, engine, actions } = start("six-stems");
+    plugin.advance(0);
+    await until(() => state().jobs.status === "ok" && Object.keys(state().songs).length === 2, "the row");
+    const job = (state().jobs as { value: { id: string; songId: string | null }[] }).value.find((j) => j.songId === "song-chord-memory")!;
+    await actions.removeJob(job.id);
+    expect(state().options.songId).toBe("song-night-shift");
+    expect(engine("DELETE", /^\/jobs\//)).toHaveLength(1);
+  });
+
+  it("TEMPO on SONG still plays at Live's tempo, and the send sets Live's; the Standalone plays at the song's", async () => {
+    const live = start("stopped");
+    live.plugin.advance(0);
+    await until(() => !!live.state().loaded, "the load");
+    expect(setsLiveTo(live.state())).toBeNull();
+    live.actions.setOptions({ tempoTarget: "song" });
+    expect([playBpmOf(live.state()), setsLiveTo(live.state())]).toEqual([124, 123.62]);
+    await live.actions.sendToLive();
+    expect(live.engine("POST", /\/send$/)[0]?.body).toMatchObject({ bpm: 123.62, tempo: "song" });
+
+    const alone = start("stopped", {}, { hostless: true });
+    alone.plugin.advance(0);
+    await until(() => !!alone.state().loaded, "the load");
+    alone.actions.setOptions({ tempoTarget: "song" });
+    expect(playBpmOf(alone.state())).toBe(123.62);
+  });
+
+  it("says whether the stems sit on Live's grid in one word, and RETRY renders again after a failure", async () => {
+    const none = start("first-run");
+    none.plugin.advance(0);
+    await until(() => none.state().hydrated, "hydration");
+    expect(lockStatus(none.state()).word).toBe("NO SONG");
+    expect(dragSource(none.state())).toEqual({ status: "none", why: "song" });
+
+    const { plugin, state, engine, actions } = start("ready");
+    plugin.advance(0);
+    await until(() => state().render.status === "done", "the render");
+    expect(lockStatus(state())).toMatchObject({ word: "LOCKED", tone: "ok", busy: false, error: null });
+    const fail = { status: 500, error: "Disk full.", fix: "Free some space." };
+    plugin.engine.world.renderFailure = fail;
+    actions.setOptions({ shift: 1 });
+    await until(() => state().render.status === "failed", "the failure");
+    expect(lockStatus(state())).toMatchObject({ word: "FAILED", tone: "bad", busy: false, error: "Disk full. Free some space." });
+    plugin.engine.world.renderFailure = null;
+    actions.retryRender();
+    expect(lockStatus(state())).toMatchObject({ word: "RENDERING", busy: true });
+    await until(() => state().render.status === "done", "the render again");
+    expect(state().loaded?.render.shift).toBe(1);
+    expect(engine("POST", /\/render$/)).toHaveLength(3);
+  });
+
+  /** Both songs of the six-stems scene in, the 6-stem one (Chord Memory) loaded. */
+  async function twoSongs(pace: Partial<Pace> = {}) {
+    const it = start("six-stems", pace);
+    it.plugin.advance(0);
+    await until(() => !!it.state().loaded && Object.keys(it.state().songs).length === 2, "the songs");
+    return { ...it, inPlugin: () => it.plugin.inspect().state.player };
+  }
+  const CHORD = "song-chord-memory";
+  const NIGHT = "song-night-shift";
+
+  it("back to a song while the next one still loads: the plugin gets the first one again, and PLAY waits for it", async () => {
+    const { plugin, state, of, actions, inPlugin } = await twoSongs();
+    let release = () => {};
+    plugin.loads.hold = new Promise<void>((resolve) => (release = resolve));
+    actions.selectSong(NIGHT);
+    await until(() => inPlugin()?.songId === NIGHT, "the next song's load");
+    plugin.loads.hold = null;
+    actions.selectSong(CHORD);
+    actions.togglePlay();
+    expect(of("stems.play")).toHaveLength(0);
+    await until(() => inPlugin()?.songId === CHORD && !inPlugin()?.loading, "the first song again");
+    release();
+    await until(() => lockStatus(state()).word === "LOCKED", "LOCKED");
+    expect(state().loaded?.songId).toBe(CHORD);
+  });
+
+  it("a tempo that goes and comes back while its render loads: the plugin ends on the render the row says", async () => {
+    const { plugin, state } = start("stopped");
+    plugin.advance(0);
+    await until(() => lockStatus(state()).word === "LOCKED", "the first render");
+    const first = state().loaded?.render.id;
+    const tempo = (bpm: number) => {
+      plugin.setHost({ bpm });
+      plugin.advance(0);
+    };
+    let release = () => {};
+    plugin.loads.hold = new Promise<void>((resolve) => (release = resolve));
+    tempo(125);
+    await until(() => plugin.inspect().state.player?.renderId !== first, "the load at 125");
+    plugin.loads.hold = null;
+    tempo(124);
+    await until(() => plugin.inspect().state.player?.renderId === first, "the render at 124 again");
+    release();
+    await until(() => lockStatus(state()).word === "LOCKED", "LOCKED");
+  });
+
+  it("songs clicked on the way to another render nothing; one heard before comes back at once", async () => {
+    const { state, engine, actions } = await twoSongs({ render: 80 });
+    const renders = () => engine("POST", /\/render$/).length;
+    const before = renders();
+    actions.selectSong(NIGHT);
+    actions.selectSong(CHORD);
+    actions.selectSong(NIGHT);
+    await until(() => state().loaded?.songId === NIGHT, "the song picked last");
+    expect(renders()).toBe(before + 1);
+    actions.selectSong(CHORD);
+    expect(state().render.status).toBe("rendering");
+  });
+
+  it("RETRY loads the render again when the plugin could not read it", async () => {
+    const { plugin, state, of, actions } = start("stopped");
+    plugin.loads.failure = "vocals.wav cannot be read.";
+    plugin.advance(0);
+    await until(() => lockStatus(state()).word === "FAILED", "the failure");
+    plugin.loads.failure = null;
+    actions.retryRender();
+    await until(() => lockStatus(state()).word === "LOCKED", "the load again");
+    expect(of("stems.load")).toHaveLength(2);
+  });
+
+  it("a solo on a stem the next song lacks does not silence it, and is there again on the way back", async () => {
+    const { plugin, state, actions, inPlugin } = await twoSongs();
+    actions.toggleSolo("piano");
+    actions.selectSong(NIGHT);
+    await until(() => state().loaded?.songId === NIGHT, "the 4-stem song");
+    expect(soloOf(state())).toEqual([]);
+    expect(Object.values(inPlugin()!.mix).some((m) => m.solo)).toBe(false);
+    actions.selectSong(CHORD);
+    await until(() => state().loaded?.songId === CHORD, "the 6-stem song");
+    expect(soloOf(state())).toEqual(["piano"]);
+    expect(plugin.inspect().state.player?.mix.piano?.solo).toBe(true);
+  });
+
+  it("SEND stays on what each song was left with, not on what its loop would say", async () => {
+    const { state, actions } = await twoSongs();
+    actions.setLoopRegion({ startBeat: 64, endBeat: 80 });
+    actions.setOptions({ sendRange: "song" });
+    actions.selectSong(NIGHT);
+    actions.selectSong(CHORD);
+    expect(state().options).toMatchObject({ loop: true, sendRange: "song" });
+  });
+
+  it("the loop is cut when the pointer reaches a way out, not at each change of it", async () => {
+    const { plugin, state, engine, actions } = start("ready");
+    plugin.advance(0);
+    await until(() => !!state().loaded, "the load");
+    const cuts = () => engine("POST", /\/clips$/).length;
+    for (const dir of [1, 1, -1, -1] as const) actions.jumpLoop(dir);
+    await new Promise((r) => setTimeout(r, 60));
+    expect([cuts(), dragSource(state()).status]).toEqual([0, "uncut"]);
+    actions.reach(true);
+    await until(() => dragSource(state()).status === "ready", "the cut");
+    actions.reach(false);
+    expect([cuts(), dragSource(state()).status]).toEqual([1, "ready"]);
+    actions.jumpLoop(1);
+    actions.reach(true);
+    actions.reach(false);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(cuts()).toBe(1);
+  });
+
+  it("÷2 and ×2 on the tempo keep the loop, the loop before, the start and the view on the same music", async () => {
+    const { plugin, state, actions } = start("stopped");
+    plugin.advance(0);
+    await until(() => !!state().loaded, "the load");
+    actions.setLoopRegion({ startBeat: 704, endBeat: 760 });
+    actions.setOptions({ view: { startBeat: 640, beats: 128 } });
+    const lastBar = songOf(state())!.analysis.bars;
+    await actions.fixGrid("halve");
+    expect(songOf(state())!.analysis.bars).toBeLessThan(lastBar);
+    expect(state().options).toMatchObject({ loop: true, loopRegion: { startBeat: 352, endBeat: 380 }, view: { startBeat: 320, beats: 64 } });
+    expect(state().lastLoop).toEqual({ startBeat: 64, endBeat: 96 });
+    expect(state().loaded).toBeNull();
+    await until(() => !!state().loaded, "the render on the new grid");
+    await actions.fixGrid("double");
+    expect(state().options.loopRegion).toEqual({ startBeat: 704, endBeat: 760 });
+  });
+
+  it("an answer that comes after another song was picked changes the song it is about", async () => {
+    const { state, actions } = await twoSongs();
+    actions.setLoopRegion({ startBeat: 64, endBeat: 80 });
+    actions.setOptions({ shift: 2 });
+    const key = actions.fixKey({ root: 4, mode: "minor" });
+    actions.selectSong(NIGHT);
+    actions.setOptions({ shift: -3 });
+    await key;
+    expect(state().options.shift).toBe(-3);
+    expect(state().options.kept[CHORD]?.shift).toBeNull();
+    actions.selectSong(CHORD);
+    const grid = actions.fixGrid("halve");
+    actions.selectSong(NIGHT);
+    await grid;
+    actions.selectSong(CHORD);
+    expect(state().options.loopRegion).toEqual({ startBeat: 32, endBeat: 40 });
+  });
+
+  it("a song picked before its data is in shows when it comes, and the one on screen stays until then", async () => {
+    const { controller, state, actions } = await twoSongs();
+    controller.store.set((s) => ({ songs: Object.fromEntries(Object.entries(s.songs).filter(([id]) => id !== NIGHT)) }));
+    actions.selectSong(NIGHT);
+    expect(state().options.songId).toBe(CHORD);
+    await until(() => state().options.songId === NIGHT, "the song picked");
+    expect(songOf(state())?.id).toBe(NIGHT);
   });
 });

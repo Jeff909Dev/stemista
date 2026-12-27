@@ -1,27 +1,25 @@
 import { forwardRef, useRef, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 
 /**
- * The family's controls (Effectista's src/components/controls, Stepista Dirección 3) at the sizes of
- * Stemista's mock-up. A choice that is merely current is raised and white, never amber; amber is
- * the logo, the song on screen, the playhead, a solo and SEND TO LIVE. Disabled is an explicit grey
- * with a 1 px outline, never opacity.
+ * Three looks for every control: a well (the dark window of a choice, a button or a stepper), what is
+ * chosen or on (the well a step lighter, white ink; a toggle adds its LED) and solid (PLAY running, a
+ * mute, a solo, SEND TO LIVE). Three heights that mean something: 24 inside a head, 28 to choose, 40 to
+ * act. Amber is what to press next, a solo and the playhead, never a choice. Disabled is an explicit
+ * grey, never opacity.
  */
 
-export const DISABLED_STYLE: CSSProperties = {
-  backgroundImage: "none",
-  backgroundColor: "transparent",
-  boxShadow: "inset 0 0 0 1px var(--border)",
-  color: "var(--dfx-disabled)",
-};
+/** A control's words. */
+export const CONTROL = "font-mono text-[11px] font-semibold tracking-[0.06em] whitespace-nowrap";
 
-const FOCUS = "outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]";
+/** A 40 px tile that cannot act now: only its outline. */
+export const TILE_OFF: CSSProperties = { background: "transparent", boxShadow: "inset 0 0 0 1px var(--outline)", color: "var(--dfx-disabled)" };
 
-type Native = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type" | "style" | "className" | "disabled" | "aria-label" | "aria-pressed">;
+type Native = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type" | "className" | "disabled" | "aria-label" | "aria-pressed" | "style">;
 
 type ButtonProps = Native & {
   children: ReactNode;
-  /** raised: the gradient and relief; chip: the flat dark square of a panel's small buttons; amber: SEND TO LIVE. */
-  look?: "raised" | "chip" | "amber" | "plain";
+  /** well: a small button; tile: a 40 px one that acts; plain: only its ink. */
+  look?: "well" | "tile" | "plain";
   disabled?: boolean;
   ariaLabel?: string;
   ariaPressed?: boolean;
@@ -30,16 +28,13 @@ type ButtonProps = Native & {
 };
 
 const LOOK: Record<NonNullable<ButtonProps["look"]>, CSSProperties> = {
-  raised: { backgroundImage: "var(--stp-btn-grad)", boxShadow: "var(--stp-relief-up)", color: "var(--foreground)" },
-  chip: { backgroundColor: "var(--st-chip)", color: "var(--foreground)" },
-  amber: { backgroundImage: "var(--stp-amber-grad)", boxShadow: "inset 0 1px 0 rgba(255,255,255,.35), 0 1px 0 rgba(0,0,0,.9)", color: "#1a0f00" },
-  plain: { backgroundColor: "transparent", color: "var(--foreground)" },
+  well: { background: "var(--well)", color: "var(--foreground)" },
+  tile: { background: "var(--tile)", color: "var(--foreground)" },
+  plain: { background: "transparent", color: "var(--foreground)" },
 };
 
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { children, look = "raised", disabled = false, ariaLabel, ariaPressed, className = "", style, title, ...rest },
-  ref,
-) {
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ children, look = "well", disabled = false, ariaLabel, ariaPressed, className = "", style, title, ...rest }, ref) {
+  const off = look === "tile" ? TILE_OFF : { ...LOOK[look], color: "var(--dfx-disabled)" };
   return (
     <button
       {...rest}
@@ -49,35 +44,17 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       title={title ?? ariaLabel}
       aria-label={ariaLabel}
       aria-pressed={ariaPressed}
-      style={{ ...(disabled ? DISABLED_STYLE : LOOK[look]), ...style }}
-      className={`inline-flex shrink-0 select-none items-center justify-center rounded-[var(--stp-radius-sm)] p-0 ${FOCUS} ${
-        disabled ? "cursor-not-allowed" : "cursor-pointer transition-[filter] duration-150 hover:brightness-115 active:brightness-95"
-      } ${className}`}
+      style={disabled ? off : { ...LOOK[look], ...style }}
+      className={`st-press st-focus inline-flex shrink-0 items-center justify-center rounded-[var(--stp-radius-sm)] p-0 select-none ${CONTROL} ${className}`}
     >
       {children}
     </button>
   );
 });
 
-/** A small flat button inside a panel: CLEAR DONE, RETRY, REVEAL. 24 px, mono, spaced capitals. */
-export function ChipButton({ children, tone = "fg", className = "", ...rest }: Omit<ButtonProps, "look"> & { tone?: "fg" | "soft" }) {
-  return (
-    <Button
-      look="chip"
-      {...rest}
-      className={`h-6 px-2 font-mono text-[11px] font-semibold tracking-[0.07em] ${className}`}
-      style={{ ...(tone === "soft" && !rest.disabled ? { color: "var(--st-soft)" } : {}), ...rest.style }}
-    >
-      {children}
-    </Button>
-  );
-}
+export const Led = ({ on }: { on: boolean }) => <span aria-hidden="true" className="h-[5px] w-[5px] shrink-0 rounded-full" style={{ background: on ? "#ffffff" : "var(--st-led-off)" }} />;
 
-export function Led({ on, className = "" }: { on: boolean; className?: string }) {
-  return <span aria-hidden="true" className={`inline-block h-[5px] w-[5px] shrink-0 rounded-full ${className}`} style={{ background: on ? "var(--foreground)" : "var(--st-led-off)" }} />;
-}
-
-/** An on/off button with an LED: LOOP, KEEP VOCAL FORMANT, AT SELECTED. On is raised a step lighter and white. */
+/** An on/off button with its LED: LOOP, FORMANT, FULL MIX. */
 export function Toggle({
   on,
   onChange,
@@ -85,19 +62,19 @@ export function Toggle({
   ariaLabel,
   title,
   disabled = false,
-  tracking = "0.06em",
+  size = 28,
+  className = "",
 }: {
   on: boolean;
   onChange: (on: boolean) => void;
-  label: ReactNode;
+  label: string;
   ariaLabel?: string;
   title?: string;
   disabled?: boolean;
-  tracking?: string;
+  size?: 24 | 28;
+  className?: string;
 }) {
-  const style: CSSProperties = disabled
-    ? DISABLED_STYLE
-    : { backgroundImage: on ? "var(--dfx-on-grad)" : "var(--stp-btn-grad)", color: on ? "#ffffff" : "var(--st-label)" };
+  const lit = on && !disabled;
   return (
     <button
       type="button"
@@ -106,62 +83,56 @@ export function Toggle({
       title={title ?? ariaLabel}
       disabled={disabled}
       onClick={() => onChange(!on)}
-      style={{ ...style, letterSpacing: tracking }}
-      className={`inline-flex h-7 shrink-0 select-none items-center gap-[7px] whitespace-nowrap rounded-[var(--stp-radius-sm)] px-[9px] font-mono text-[11px] font-semibold ${FOCUS} ${
-        disabled ? "cursor-not-allowed" : "cursor-pointer hover:brightness-115"
-      }`}
+      style={{ height: size, padding: size === 24 ? "0 7px" : "0 8px", background: lit ? "linear-gradient(var(--on),var(--on)), var(--well)" : "var(--well)", color: disabled ? "var(--dfx-disabled)" : lit ? "#ffffff" : "var(--st-label)" }}
+      className={`st-press st-focus inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[var(--stp-radius-sm)] select-none ${CONTROL} ${className}`}
     >
-      <Led on={on && !disabled} />
+      <Led on={lit} />
       {label}
     </button>
   );
 }
 
-/** `disabled`: this one choice cannot be made now (SEND LOOP with no loop drawn); its title says why. */
-export type SegmentOption<V> = { value: V; label: ReactNode; ariaLabel?: string; title?: string; disabled?: boolean };
+/** `disabled`: this one choice cannot be made now (LOOP with no loop drawn); its title says why. */
+export type SegmentOption<V> = { value: V; label: ReactNode; ariaLabel?: string; title?: string; disabled?: boolean; width?: number };
 
 /**
- * A radio group drawn as one sunken window: the chosen segment raised and white. Arrow keys move the
- * choice, past a segment that is disabled. `fill`: the segments share the window's width. `dim`: the
- * choice does not apply now (START when sending to Session): the labels step down a grey and still choose.
+ * A radio group in one well. `value` null: none is chosen (a key moved by hand). Arrow keys move the
+ * choice past a disabled segment; a click on the chosen one says so again (PICK opens its keys).
  */
 export function Segmented<V extends string | number>({
   options,
   value,
   onChange,
   ariaLabel,
-  height,
-  fontSize,
-  padX,
-  tracking,
+  size = 28,
+  padX = 8,
   fill = false,
-  sunken = false,
   disabled = false,
-  dim,
+  title,
   className = "",
 }: {
   options: readonly SegmentOption<V>[];
-  value: V;
+  value: V | null;
   onChange: (value: V) => void;
   ariaLabel: string;
-  height: 24 | 26 | 28;
-  fontSize: 11 | 12;
-  padX: number;
-  tracking: string;
+  size?: 24 | 28;
+  padX?: number;
+  /** The segments share the group's width. */
   fill?: boolean;
-  /** The header's window: a sunken relief around it. */
-  sunken?: boolean;
   disabled?: boolean;
-  dim?: string;
+  /** Why the whole group is off. */
+  title?: string;
   className?: string;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
-  const index = Math.max(0, options.findIndex((o) => o.value === value));
+  const index = options.findIndex((o) => o.value === value);
+  /** Where Tab stops: on the choice, or on the first that can be pressed when it cannot or none is made. */
+  const stop = index >= 0 && !options[index]?.disabled ? index : options.findIndex((o) => !o.disabled);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const delta = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (!delta || disabled) return;
     e.preventDefault();
-    let next = index;
+    let next = index < 0 && delta < 0 ? 0 : index;
     for (let step = 0; step < options.length; step++) {
       next = (next + delta + options.length) % options.length;
       if (!options[next]?.disabled) break;
@@ -172,18 +143,10 @@ export function Segmented<V extends string | number>({
     refs.current[next]?.focus();
   };
   return (
-    <div
-      role="radiogroup"
-      aria-label={ariaLabel}
-      aria-disabled={disabled || undefined}
-      onKeyDown={onKeyDown}
-      className={`flex shrink-0 gap-0.5 rounded-[var(--stp-radius-sm)] p-0.5 ${className}`}
-      style={{ background: "var(--display)", ...(sunken ? { boxShadow: "var(--stp-relief-down)" } : {}) }}
-    >
+    <div role="radiogroup" aria-label={ariaLabel} aria-disabled={disabled || undefined} title={disabled ? title : undefined} onKeyDown={onKeyDown} className={`flex shrink-0 gap-0.5 rounded-[var(--stp-radius-sm)] p-0.5 ${className}`} style={{ height: size, background: "var(--well)" }}>
       {options.map((o, i) => {
         const checked = i === index;
         const off = disabled || !!o.disabled;
-        const ink = off ? "var(--dfx-disabled)" : dim ? (checked ? "var(--st-label)" : "var(--dfx-disabled)") : checked ? "#ffffff" : "var(--st-label)";
         return (
           <button
             key={String(o.value)}
@@ -194,21 +157,12 @@ export function Segmented<V extends string | number>({
             role="radio"
             aria-checked={checked}
             aria-label={o.ariaLabel}
-            title={[o.title ?? o.ariaLabel, dim].filter(Boolean).join(". ") || undefined}
-            tabIndex={checked ? 0 : -1}
+            title={(disabled ? title : undefined) ?? o.title ?? o.ariaLabel}
+            tabIndex={i === stop ? 0 : -1}
             disabled={off}
             onClick={() => onChange(o.value)}
-            style={{
-              height,
-              fontSize,
-              letterSpacing: tracking,
-              padding: `0 ${padX}px`,
-              color: ink,
-              backgroundImage: checked && !off ? "var(--dfx-on-grad)" : "none",
-            }}
-            className={`${fill ? "flex-1" : ""} flex items-center justify-center whitespace-nowrap rounded-[var(--stp-radius-sm)] font-mono font-semibold ${FOCUS} ${
-              off ? "cursor-not-allowed" : "cursor-pointer hover:text-[var(--foreground)]"
-            }`}
+            style={{ padding: `0 ${padX}px`, width: o.width, color: off ? "var(--dfx-disabled)" : checked ? "#ffffff" : "var(--st-label)", background: checked && !off ? "var(--on)" : "transparent" }}
+            className={`st-press st-focus flex h-full items-center justify-center gap-1 rounded-[var(--stp-radius-sm)] ${fill ? "flex-1" : ""} ${CONTROL}`}
           >
             {o.label}
           </button>
@@ -218,37 +172,19 @@ export function Segmented<V extends string | number>({
   );
 }
 
-/**
- * A small mono label: TEMPO, LAUNCH, TO. The quiet tier: 10 px, widely spaced, in the label grey, so the
- * controls beside it (11 px, semibold, tight) and the values (sans, larger) read first.
- */
-export function Label({ children, className = "", htmlFor, id }: { children: ReactNode; className?: string; htmlFor?: string; id?: string }) {
-  const cls = `shrink-0 font-mono text-[10px] font-medium tracking-[0.16em] text-[var(--st-label)] ${className}`;
-  return htmlFor ? (
-    <label htmlFor={htmlFor} id={id} className={cls}>
-      {children}
-    </label>
-  ) : (
-    <span id={id} className={cls}>
-      {children}
-    </span>
-  );
-}
-
-/** A panel: the gradient, the 1 px border, 12 px in. */
-export function Panel({ children, className = "", ariaLabel, style }: { children: ReactNode; className?: string; ariaLabel: string; style?: CSSProperties }) {
+/** One value with a step either side, in one well: BEAT 1, the shift. */
+export function Stepper({ children, label, down, up }: { children: ReactNode; label: string; down: StepProps; up: StepProps }) {
   return (
-    <section
-      aria-label={ariaLabel}
-      className={`flex min-h-0 flex-col rounded-[var(--stp-radius-lg)] border border-[var(--border)] p-3 ${className}`}
-      style={{ backgroundImage: "var(--stp-panel-grad)", ...style }}
-    >
+    <div role="group" aria-label={label} className="flex h-7 shrink-0 items-center rounded-[var(--stp-radius-sm)]" style={{ background: "var(--well)" }}>
+      <StepButton {...down} />
       {children}
-    </section>
+      <StepButton {...up} />
+    </div>
   );
 }
-
-/** A panel's title: TEMPO MAP, KEY LOCK. */
-export function PanelTitle({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <h2 className={`m-0 font-mono text-[11px] font-semibold tracking-[0.16em] ${className}`}>{children}</h2>;
-}
+type StepProps = { icon: ReactNode; ariaLabel: string; title?: string; disabled: boolean; onClick: () => void };
+const StepButton = ({ icon, ...rest }: StepProps) => (
+  <Button look="plain" className="h-7 w-7" {...rest}>
+    {icon}
+  </Button>
+);

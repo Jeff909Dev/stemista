@@ -11,6 +11,7 @@ from fake_bridge import FakeBridge
 from stemista_engine import audio
 from stemista_engine.bridge import BridgeClient
 from stemista_engine.engine import Engine
+from stemista_engine.jobs import JobQueue
 from stemista_engine.models import (BridgePlan, ClipSet, Health, Job, LiveState, Render, SendResult, Settings, Song,
                                     STEM_COLORS)
 from stemista_engine.paths import Paths
@@ -148,12 +149,28 @@ def test_jobs_parse_dedupe_run_and_become_songs(api):
     assert all(j.state in ("queued", "downloading", "separating", "analyzing", "ready") for j in jobs)
     api.wait()
     listed = api.client.get("/jobs").json()["jobs"]
-    assert [j["url"] for j in listed] == [jobs[1].url, jobs[0].url]  # newest first
+    assert [j["url"] for j in listed] == [jobs[0].url, jobs[1].url]  # one paste: in its order
     assert all(j["state"] == "ready" and j["progress"] == 1.0 and j["position"] is None and j["songId"]
                for j in listed)
-    assert listed[1]["title"].startswith("Fake Groove k09m_groove")
+    assert listed[0]["title"].startswith("Fake Groove k09m_groove")
     songs = api.client.get("/songs").json()["songs"]
     assert {s["id"] for s in songs} == {j["songId"] for j in listed}
+
+
+def test_the_newest_paste_comes_first_and_each_keeps_its_order_after_a_restart(api):
+    api.engine.jobs.stop()
+    for text in ("https://youtu.be/k01m_first1 https://youtu.be/k02m_first2", "https://youtu.be/k03m_secnd1 https://youtu.be/k04m_secnd2"):
+        api.client.post("/jobs", json={"text": text, "layout": 4, "quality": "fast"})
+    order = ["k03m_secnd1", "k04m_secnd2", "k01m_first1", "k02m_first2"]
+    assert [j.url[-11:] for j in api.engine.jobs.list()] == order
+    assert [j.position for j in api.engine.jobs.list()] == [3, 4, 1, 2]
+    assert [j.url[-11:] for j in JobQueue(api.paths, api.engine.pipeline).list()] == order
+    # jobs.json from 0.2.0 says no paste: each job is its own, newest first as it was.
+    saved = json.loads(api.paths.jobs.read_text())
+    for row in saved["jobs"]:
+        del row["paste"]
+    api.paths.jobs.write_text(json.dumps(saved))
+    assert [j.url[-11:] for j in JobQueue(api.paths, api.engine.pipeline).list()] == ["k04m_secnd2", "k03m_secnd1", "k02m_first2", "k01m_first1"]
 
 
 def test_no_links_is_a_400(api):
@@ -166,7 +183,17 @@ def test_a_playlist_expands_to_its_videos(api):
                                        "layout": 4, "quality": "fast"})
     jobs = r.json()["jobs"]
     assert len(jobs) == 3 and all(j["title"].startswith("Fake Playlist Track") for j in jobs)
+    assert r.json()["leftOut"] == 0
     api.engine.jobs.stop()
+
+
+def test_a_long_playlist_adds_its_first_50_and_says_how_many_stay_out(api):
+    r = api.client.post("/jobs", json={"text": "https://www.youtube.com/playlist?list=PLlong_00120",
+                                       "layout": 4, "quality": "fast"})
+    api.engine.jobs.stop()
+    jobs = r.json()["jobs"]
+    assert (len(jobs), r.json()["leftOut"]) == (50, 70)
+    assert [jobs[0]["title"], jobs[49]["title"]] == ["Fake Playlist Track 1", "Fake Playlist Track 50"]
 
 
 def test_failures_say_why_and_retry_requeues(api):
@@ -199,7 +226,7 @@ def test_positions_cancel_a_running_job_and_clear_done(tmp_path, bridge, render_
         jobs = c.post("/jobs", json={"text": "https://youtu.be/k01m_first1 https://youtu.be/k02m_second "
                                              "https://youtu.be/k03m_third1", "layout": 4, "quality": "fast"}).json()["jobs"]
         deadline = time.monotonic() + 10
-        while c.get("/jobs").json()["jobs"][-1]["state"] == "queued" and time.monotonic() < deadline:
+        while c.get("/jobs").json()["jobs"][0]["state"] == "queued" and time.monotonic() < deadline:
             time.sleep(0.02)
         listed = {j["id"]: j for j in c.get("/jobs").json()["jobs"]}
         first, second, third = (listed[j["id"]] for j in jobs)
@@ -208,7 +235,7 @@ def test_positions_cancel_a_running_job_and_clear_done(tmp_path, bridge, render_
         assert 0 <= first["progress"] <= 1
         # cancel the queued one, then the running one
         assert c.delete(f"/jobs/{second['id']}").json() == {"ok": True}
-        assert c.get("/jobs").json()["jobs"][0]["position"] == 1
+        assert c.get("/jobs").json()["jobs"][-1]["position"] == 1
         assert c.delete(f"/jobs/{first['id']}").json() == {"ok": True}
         assert c.delete("/jobs/nope").status_code == 404
         running.wait()

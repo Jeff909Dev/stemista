@@ -48,8 +48,8 @@ type Load = Extract<Command, { type: "stems.load" }>;
 export type MockPlayer = {
   state(): PlayerState | null;
   load(cmd: Load): void;
-  /** The files have been read: the player can sound. */
-  loaded(renderId: string): void;
+  /** The files have been read: the player can sound; with `error`, they could not be. */
+  loaded(renderId: string, error?: string): void;
   unload(): void;
   play(fromBeat: number, launch: LaunchQuantize, hostBeat: number, beatsPerBar: number): void;
   stop(): void;
@@ -82,6 +82,8 @@ export function createMockPlayer(onChange: () => void): MockPlayer {
   let current: { launchAt: number; fromBeat: number; follow?: true } | null = null;
   let next: { launchAt: number; fromBeat: number } | null = null;
   let follow: PlayerState["follow"] = null;
+  /** Every stem the UI ever mixed, of this render or not, as the plugin keeps it. */
+  let mixed: PlayerState["mix"] = {};
   const set = (state: PlayerState | null) => {
     player = state;
     onChange();
@@ -90,10 +92,8 @@ export function createMockPlayer(onChange: () => void): MockPlayer {
   return {
     state: () => player,
     load(cmd) {
-      // A load keeps the transport and the loop, but starts from a fresh mix, as a new StemPlayer
-      // source does: the UI sends its mutes and solos again after each load.
-      const mix: PlayerState["mix"] = {};
-      for (const f of cmd.files) mix[f.stem] = { ...FRESH_MIX };
+      // A load keeps the transport, the loop and the mix, the solo of a stem it does not have included.
+      mixed = { ...Object.fromEntries(cmd.files.map((f) => [f.stem, FRESH_MIX])), ...mixed };
       set({
         songId: cmd.songId,
         renderId: cmd.renderId,
@@ -105,13 +105,13 @@ export function createMockPlayer(onChange: () => void): MockPlayer {
         launch: player?.launch ?? "bar",
         loop: player?.loop ?? null,
         follow,
-        mix,
+        mix: mixed,
         speed: 1,
         error: null,
       });
     },
-    loaded(renderId) {
-      if (player?.renderId === renderId && player.loading) set({ ...player, loading: false });
+    loaded(renderId, error) {
+      if (player?.renderId === renderId && player.loading) set({ ...player, loading: false, error: error ?? null });
     },
     unload: () => {
       current = next = null;
@@ -136,8 +136,8 @@ export function createMockPlayer(onChange: () => void): MockPlayer {
     },
     mix(stem, change) {
       if (!player) return;
-      const before = player.mix[stem] ?? FRESH_MIX;
-      set({ ...player, mix: { ...player.mix, [stem]: { ...before, ...change } } });
+      mixed = { ...mixed, [stem]: { ...(mixed[stem] ?? FRESH_MIX), ...change } };
+      set({ ...player, mix: mixed });
     },
     loop(loop) {
       if (player) set({ ...player, loop });

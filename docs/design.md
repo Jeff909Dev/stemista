@@ -61,7 +61,7 @@ only through the engine (`GET /live`, `POST /songs/{id}/send`).
 
 - **Download**: `yt-dlp` (Unlicense) to the best audio, decoded with ffmpeg to 48 kHz stereo float
   WAV (`source.wav`). Accepts watch, youtu.be, shorts and music.youtube links; a playlist link
-  expands to its videos. Title from the video's metadata.
+  expands to its first 50 videos, and the window says how many stayed out. Title from the video's metadata.
 - **Separation** (`python-audio-separator`, MIT, on MPS):
   - `quality: "fast"`: `htdemucs` (4 stems) or `htdemucs_6s` (6 stems).
   - `quality: "best"`: jarredou's BS-RoFormer SW, 6 stems in one pass (for 4 stems, GUITAR and PIANO
@@ -130,11 +130,14 @@ other.
 - `method: "warp"`: the original stems (no stretch, transposed only if the key moves) and one warp
   marker per beat, `{beat_time: k - preBeats, sample_time: t_k}`; Live stretches.
 - `tempo: "song"`: the render's `bpm` is the song's average BPM rounded to 0.01, and the send sets
-  Live's tempo to it first. The stems still straighten (the drift is removed).
+  Live's tempo to it first. The stems still straighten (the drift is removed). Until that send the
+  player follows Live's clock, so what it plays is rendered at Live's tempo (a render at the song's
+  would only be bent back to it by varispeed, key and all); the window says so. In the Standalone
+  nothing else sets a tempo and the song's own is played.
 
 **Falsifiable target** (`engine` tests on synthetic audio): a click track whose tempo drifts ±0.5
 BPM around 123.6 renders at 124.00 with every click within **1 ms** of its grid line, on every stem,
-and two stems rendered from the same source stay sample-identical in timing. `GRID CHECK` shows the
+and two stems rendered from the same source stay sample-identical in timing. The grid check (GRID ± ms under LOCKED) shows the
 worst bar of the real song: the source beats against a constant grid ("UNLOCKED") and the onsets
 measured in the render against its grid ("LOCKED"). A beat's drum hit is read in the source drums
 (the nearest hit as loud as a beat's within 25 ms, not a shaker), and where the render put it is
@@ -148,13 +151,13 @@ render: a phase vocoder keeps attacks in place better than a kick's low body.
 ## Key lock
 
 - Target key: Live 12's Scale (`song.root_note`, `song.scale_name`, read by the bridge) when the
-  bridge answers; otherwise the user's pick in KEY LOCK. `ORIGINAL` keeps the song's key.
+  bridge answers; otherwise the key picked in PICK. SONG keeps the song's key.
 - Shift rule (`shared/golden/key-shift.json`): same mode → target root;
   source major to target minor → the target's relative major; source minor to target major → its
   relative minor. The move is the shortest, in `[-6, +5]` semitones. SHIFT −/+ overrides it in
   `[-6, +6]`.
-- DRUMS never transpose unless PITCH DRUMS is on (DRY in the lane). VOCALS keep their formants when
-  KEEP VOCAL FORMANT is on (Signalsmith's formant compensation).
+- DRUMS never transpose unless PITCH is on in their lane (which reads 0). VOCALS keep their formants
+  while FORMANT is on in theirs (Signalsmith's formant compensation).
 - Camelot codes from `shared/golden/camelot.json`.
 
 ## In-plugin playback (StemPlayer)
@@ -220,7 +223,7 @@ stems of a song at the host's tempo, already transposed) and plays it locked to 
 ## Plugin window
 
 The WebView is the canvas' 1280 × 840, fixed. The native drag strip (`drag.set`'s chips) sits
-under it, 34 px, so the window is 1280 × 874. The page's lane grips and the send bar's DRAG send `drag.start`
+under it, 34 px, so the window is 1280 × 874. The page's lane heads and the send row's DRAG send `drag.start`
 from their mouse press: the plugin starts the OS drag while the left button is still held, from an
 event like the press where the mouse is (the page's message comes after AppKit's own event). Where
 that fails, the strip's chips drag the same files. C++ tells the page where the mouse is
@@ -246,7 +249,8 @@ brings a window forward.
 
 `target: "session"` puts each stem in a clip slot of a new scene instead, looped over the song.
 
-**SEND = LOOP** (`range: { startBeat, endBeat }`): only the loop drawn on the ruler goes. Every clip
+**SEND = LOOP** (`range: { startBeat, endBeat }`): only the loop goes. Drawing a loop picks it, and
+SONG is one click back. Every clip
 holds exactly those song beats; in the Arrangement it starts at START (the range's first beat on
 the start beat, so a loop drawn on bar lines lands on a bar line), in the Session it loops over
 them; LOCATORS adds one locator at its start named after its bars. `print` cuts the render; `warp`
@@ -261,34 +265,54 @@ they would put beat 0 before the source's first sample, the clip starts with the
 0 stays on the start beat. A `warp` stem Live will not take fails the send: a stem off the grid is
 worse than none.
 
-Drag to DAW (the lane grips and the send bar's DRAG): the native drag strip drags the current
+Drag to DAW (the lane heads and the send row's DRAG): the native drag strip drags the current
 render's WAVs (the `print` files), the same files the send uses. With SEND = LOOP it drags the loop
 instead: `POST /songs/{id}/clips` cuts it from the render (whole samples, no fades, so it loops
-seamlessly in Live), asked for as soon as the loop or the render changes so that the files are ready
-before the mouse press.
+seamlessly in Live), asked for when the pointer or the focus comes to a way out (the send row, a lane's
+head): a cut of 16 bars takes some 20 ms, so the files are ready before the mouse press, and a loop
+only listened to leaves nothing on the disk (about 45 MB each, never deleted, since Live plays a
+dropped file from where it lies).
 
 ## UI
 
-Header: mark, STEMISTA, 4 STEMS / 6 STEMS, MODEL, bridge status, Live readout (tempo, key,
-position). Left: the links field, QUEUE (ready, running with progress, queued, failed with RETRY) and
-STEMS FOLDER. Centre, top to bottom:
+One rule makes the window: **every row is a lane**. A head of 204 px names the row in its colour, a
+4 px spine lights with its state (teal: locked; a stem's level as it plays; amber: SEND can go), and
+what the row holds starts at x = 208, the same line on every row from the links to SEND TO LIVE. Rows are
+parted by one black line; there are no panels, cards or boxes inside boxes. Top to bottom, in the order
+the work goes:
 
-- **Title row**: the song, its facts and the one finding about its sync.
-- **Sync bar**, two rows that read source → target: TEMPO (song BPM and its stretch → target, LIVE /
-  SONG, GRID fixes, GRID CHECK) and KEY (detected key and confidence → target, LIVE KEY / ORIGINAL,
-  SHIFT, KEEP VOCAL FORMANT, PITCH DRUMS). Each row's readout is one sunken display, its name over
-  the song's value → the target at 20 px, in columns both rows share, so the arrows line up.
-- **Stems**: PLAY, status, LAUNCH, FOLLOW LIVE, LOOP and its bars, zoom − + FIT and the span; the
-  whole song with its tempo curve and the view's window; the ruler; one lane per stem (send LED,
-  name, pitch, drag grip, M, S, meter, waveform), each one strip in its stem's colour (14 % under the
-  name block, 6 % under the wave; a stem that does not sound goes back to the plain display). A solo
-  is amber, as the song on screen's queue row. The wheel zooms around the mouse (⌘ / Ctrl with
-  the wheel and a pinch too); a sideways wheel or Shift with the wheel pans. A drag on the ruler or
-  the lanes draws a loop, its edges resize it, its body moves it; a click sets the start mark.
-- **Send bar** (the footer), the one place that sends: on the left what only SEND TO LIVE uses
-  (TO, START; AS PRINT / WARP, AT SELECTED, FULL MIX, LOCATORS); on the right SEND SONG / LOOP over
-  the two ways out, DRAG (the WAVs, dropped anywhere in Live) and SEND TO LIVE (tracks made on
-  Live's grid), with the WAV folder between them. The lane grips drag one stem, of the same range.
+- **Header** (48 px): the mark; the links field with its +; 4 / 6 STEMS and FAST / BEST, which are how the
+  next links are split (the model behind each is in its tooltip); and Live, with where its playhead is.
+  That display is the bridge's button too: when Live is not reachable it says what to do, and its popover how.
+- **SONGS** (56 px): the songs on their way and the ready ones, as cells: the title, and under it the tempo,
+  key and length, or the stage and its bar, or why it failed with a retry. A click puts a song on screen. The ×
+  and CLEAR DONE only take cells off the row: SONGS opens every song on this computer, with a search by
+  title, key (`A min`, `8A`) or tempo.
+- **LOCKED** (72 px): whether the song sits in the set. TEMPO and KEY, each read as the song's value →
+  the one it plays at, with only what changes it beside it: LIVE / SONG, ÷2, ×2 and the beat 1 nudge; LIVE /
+  PICK / SONG and the shift. GRID ± ms under LOCKED is the worst beat, and opens the grid check,
+  with the song's tempo bar by bar; the song's key opens what each stem says and the 24 keys to correct it.
+- **Transport** (56 px): PLAY, FOLLOW LIVE and where a start waits (NOW / BEAT / BAR), then the whole song,
+  one thin wave per stem, with the loop, the playhead and the view's window (dragged to move it), then
+  − + FIT.
+- **Ruler** (28 px): LOOP, half, double, one length back or on, the loop before; then the bars, with the loop's
+  length hung from its brace and FREE where the song has no steady tempo.
+- **One lane per stem**, over half of the window: a tick (it goes to Live), its name, M, S, its semitones and, where it has
+  one, its own option (FORMANT, PITCH); the head is also the handle that drags the stem to Live. Each lane is
+  one strip in its stem's colour (14 % under the head, 6 % under the wave); a stem that does not sound goes
+  grey, one that does not go to Live is hollow, the bars outside the loop dim. The wheel zooms around the mouse (⌘ / Ctrl with the wheel and a pinch
+  too); a sideways wheel or Shift with the wheel pans. A drag on the ruler or the lanes draws a loop, its
+  edges resize it, on the ruler its body moves it; a click marks where PLAY starts (unmarked, it is the first
+  bar on screen), also on the loop: a press that does not move is a click.
+- **SEND** (56 px), the one place that sends: SONG / LOOP in the head; then ARRANGEMENT / SESSION, where it
+  starts (END, BAR 1, PLAYHEAD), PRINT / WARP, AT SELECTED, FULL MIX, LOCATORS; then the two ways out,
+  DRAG (the WAVs, dropped anywhere in Live) and SEND TO LIVE, with the WAVs' folder between them.
+
+What just happened (SENT, NOT SENT and its fix, LOOP NOT CUT) floats over the foot of the last wave: no
+row moves for it and no control is ever under it. Popovers open clear of the row they belong to.
+
+Amber is only the next step: SEND TO LIVE, or the links' + while there is no song; besides it, the mark, the
+playhead and a solo. White is what is on. A disabled control keeps its place in a colour of its own.
 
 Labels are English, tokens are the family's (`ui/src/styles/globals.css` from Effectista: Stepista
 Dirección 3). Geist and Geist Mono ship in the bundle. Every control stays visible and one click

@@ -48,6 +48,8 @@ export function mockOptionsFromSearch(search: string): MockOptions {
 export type MockPlugin = Plugin & {
   kind: "mock";
   engine: MockEngine;
+  /** The next stems.load answer only once `hold` settles, or fail with `failure`. */
+  loads: { hold: Promise<void> | null; failure: string | null };
   /** What the plugin was last told: for tests and the dev page. */
   inspect(): { state: PluginState; dragItems: DragItem[]; drags: string[][]; revealed: string[]; commands: Command[] };
   /** Moves the clock `ms` on and sends one st_transport. */
@@ -62,7 +64,7 @@ export type MockPlugin = Plugin & {
  */
 function levelsOf(player: PluginState["player"]): Partial<Record<StemId, Level>> {
   if (!player || player.loading) return {};
-  const anySolo = player.stems.some((s) => player.mix[s]?.solo);
+  const anySolo = Object.values(player.mix).some((m) => m.solo);
   const out: Partial<Record<StemId, Level>> = {};
   for (const stem of player.stems) {
     const m = player.mix[stem];
@@ -97,6 +99,8 @@ export function createMockPlugin(partial: Partial<MockOptions> = {}): MockPlugin
     state = { ...state, player: player.state() };
     emit("state", state);
   });
+  const loads: MockPlugin["loads"] = { hold: null, failure: null };
+  let loadSerial = 0;
   let dragItems: DragItem[] = [];
   const drags: string[][] = [];
   const revealed: string[] = [];
@@ -150,6 +154,17 @@ export function createMockPlugin(partial: Partial<MockOptions> = {}): MockPlugin
 
   const ok = { ok: true } as const;
 
+  /** As the plugin: the answer comes once the files are read, and a later load takes the place of this one. */
+  async function load(cmd: Extract<Command, { type: "stems.load" }>): Promise<CommandResult> {
+    const serial = ++loadSerial;
+    const { hold, failure } = loads;
+    player.load(cmd);
+    await (hold ?? new Promise<void>((resolve) => later(Math.min(150, options.latency * 2), resolve)));
+    if (serial !== loadSerial) return { ok: false, error: "A later stems.load replaced this one" };
+    player.loaded(cmd.renderId, failure ?? undefined);
+    return failure ? { ok: false, error: failure } : ok;
+  }
+
   async function handle(cmd: Command): Promise<CommandResult> {
     commands.push(cmd);
     switch (cmd.type) {
@@ -164,9 +179,7 @@ export function createMockPlugin(partial: Partial<MockOptions> = {}): MockPlugin
         return { ok: true, ...(await engine.handle(cmd.method, cmd.path, cmd.body)) };
       case "stems.load":
         if (!cmd.files.length) return { ok: false, error: "stems.load needs at least one file" };
-        player.load(cmd);
-        later(Math.min(150, options.latency * 2), () => player.loaded(cmd.renderId));
-        return ok;
+        return load(cmd);
       case "stems.unload":
         player.unload();
         return ok;
@@ -207,6 +220,7 @@ export function createMockPlugin(partial: Partial<MockOptions> = {}): MockPlugin
   return {
     kind: "mock",
     engine,
+    loads,
     send: <C extends Command>(cmd: C) => handle(cmd) as Promise<CommandResult<C["type"]>>,
     on<E extends PluginEventName>(event: E, listener: (payload: PluginEventMap[E]) => void): Unsubscribe {
       listeners[event].add(listener);

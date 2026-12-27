@@ -7,8 +7,8 @@
 //   GET    /live                         -> LiveState
 //   GET    /settings                     -> Settings
 //   PUT    /settings        Settings     -> Settings
-//   POST   /jobs            JobsRequest  -> { jobs: Job[] }      the links parsed; a playlist expands
-//   GET    /jobs                         -> { jobs: Job[] }      newest first
+//   POST   /jobs            JobsRequest  -> JobsAdded            the links parsed; a playlist expands
+//   GET    /jobs                         -> { jobs: Job[] }      the newest paste first, its songs in their order
 //   POST   /jobs/{id}/retry              -> Job
 //   DELETE /jobs/{id}                    -> { ok: true }         cancels a running job, removes the row
 //   POST   /jobs/clear-done              -> { jobs: Job[] }      removes the ready and canceled rows
@@ -74,6 +74,9 @@ export type Settings = {
 };
 
 export type JobsRequest = { text: string; layout: Layout; quality: Quality };
+
+/** The new rows, and how many songs stayed out: a playlist adds its first 50. */
+export type JobsAdded = { jobs: Job[]; leftOut: number };
 
 export type JobState = "queued" | "downloading" | "separating" | "analyzing" | "ready" | "failed" | "canceled";
 

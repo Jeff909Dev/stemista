@@ -112,6 +112,10 @@ class JobsPage(Model):
     jobs: list[Job]
 
 
+class JobsAdded(JobsPage):
+    left_out: int
+
+
 class TempoPoint(Model):
     bar: int
     bpm: float

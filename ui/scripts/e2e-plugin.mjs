@@ -10,7 +10,7 @@
  *   - the page driven through chain-steps.mjs, one line per step, PASS or FAIL:
  *       1 the page loads, ui.ready answers with a PluginState that names the build
  *       2 /health: the bridge connected; Live's key (A minor, 122 BPM) on screen
- *       3 a link + ADD TO QUEUE: the job reaches READY
+ *       3 a link + +: the job reaches READY
  *       4 the song selected renders; stems.load reaches the player (4 stems, read)
  *       5 PLAY with LAUNCH BAR: armed, then playing on the internal clock, songBeat advancing
  *       6 mute and solo change the levels in st_transport
@@ -51,7 +51,7 @@ const LAYOUT = ["VOCALS", "DRUMS", "BASS", "OTHER", "FULL MIX"];
 const STEPS = [
   ["1", "the page loads; ui.ready answers with a PluginState that names the build"],
   ["2", "/health: the bridge connected; Live's key (A minor, 122 BPM) on screen"],
-  ["3", "a link + ADD TO QUEUE: the job reaches READY in the queue"],
+  ["3", "a link + +: the job reaches READY in the queue"],
   ["4", "the song selected renders; stems.load reaches the player (4 stems, read)"],
   ["5", "PLAY with LAUNCH BAR: armed, then playing on the internal clock, songBeat advancing"],
   ["6", "mute and solo change the levels in st_transport"],
